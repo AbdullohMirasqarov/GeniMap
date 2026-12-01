@@ -173,86 +173,99 @@
       }
     }
 
-    /* Aktiv kayfiyat — avatar tepasidagi glassmorphism kapsula */
-    @keyframes vibePopIn {
+    /* Aktiv kayfiyat — avatar burchagidagi emoji badge + tap-to-reveal kapsula */
+    @keyframes vibeBadgePop {
       0% {
         opacity: 0;
-        transform: translateX(-50%) translateY(4px) scale(0.82);
+        transform: scale(0.55);
       }
 
       70% {
         opacity: 1;
-        transform: translateX(-50%) translateY(-1px) scale(1.03);
+        transform: scale(1.08);
       }
 
       100% {
         opacity: 1;
-        transform: translateX(-50%) translateY(0) scale(1);
+        transform: scale(1);
       }
     }
 
-    @keyframes vibeFloat {
-
-      0%,
-      100% {
-        transform: translateY(0);
-      }
-
-      50% {
-        transform: translateY(-2.5px);
-      }
+    .gm-vibe-badge {
+      position: absolute;
+      top: -3px;
+      right: -3px;
+      z-index: 6;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 19px;
+      height: 19px;
+      border-radius: 9999px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.38);
+      box-shadow: 0 4px 10px rgba(2, 6, 23, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      font-size: 10px;
+      line-height: 1;
+      pointer-events: none;
     }
 
-    @keyframes vibeHighlight {
-      0% {
-        box-shadow: 0 8px 22px rgba(2, 6, 23, 0.55), 0 0 0 0 rgba(56, 189, 248, 0.5);
-      }
-
-      100% {
-        box-shadow: 0 8px 22px rgba(2, 6, 23, 0.55), 0 0 0 7px rgba(56, 189, 248, 0);
-      }
+    .gm-vibe-badge.is-fresh {
+      animation: vibeBadgePop 0.3s cubic-bezier(0.22, 1.4, 0.36, 1) both;
     }
 
     .gm-vibe {
       position: absolute;
       left: 50%;
-      bottom: calc(100% + 7px);
-      z-index: 5;
-      max-width: min(170px, 46vw);
-      transform: translateX(-50%);
+      bottom: calc(100% + 9px);
+      z-index: 7;
+      width: max-content;
+      max-width: min(210px, 56vw);
+      opacity: 0;
+      visibility: hidden;
+      transform: translate(-50%, 4px) scale(0.94);
       transform-origin: 50% 100%;
       pointer-events: none;
+      transition: opacity 0.16s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.2s;
+      will-change: opacity, transform;
     }
 
-    .gm-vibe.is-new,
-    .gm-vibe.is-changed {
-      animation: vibePopIn 0.34s cubic-bezier(0.22, 1.4, 0.36, 1) both;
+    .gm-vibe.is-open {
+      opacity: 1;
+      visibility: visible;
+      transform: translate(-50%, 0) scale(1);
+      transition-delay: 0s;
     }
 
     .gm-vibe-inner {
-      display: block;
-      max-width: 100%;
-      overflow: hidden;
-      padding: 4px 10px;
-      border-radius: 9999px;
-      background: rgba(15, 23, 42, 0.72);
-      color: #e2e8f0;
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.01em;
-      line-height: 1.3;
-      white-space: nowrap;
-      text-overflow: ellipsis;
-      border: 1px solid rgba(148, 163, 184, 0.35);
-      box-shadow: 0 8px 22px rgba(2, 6, 23, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.1);
-      -webkit-backdrop-filter: blur(10px);
-      backdrop-filter: blur(10px);
-      animation: vibeFloat 3.5s ease-in-out infinite;
-      will-change: transform;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      padding: 6px 11px 7px;
+      border-radius: 12px;
+      background: linear-gradient(180deg, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.92));
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      box-shadow: 0 10px 26px rgba(2, 6, 23, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      -webkit-backdrop-filter: blur(14px) saturate(120%);
+      backdrop-filter: blur(14px) saturate(120%);
     }
 
-    .gm-vibe.is-changed .gm-vibe-inner {
-      animation: vibeFloat 3.5s ease-in-out infinite, vibeHighlight 1.2s ease-out 1;
+    .gm-vibe-text {
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.35;
+      color: #f1f5f9;
+      text-align: center;
+      overflow-wrap: anywhere;
+    }
+
+    .gm-vibe-time {
+      font-size: 9.5px;
+      font-weight: 600;
+      line-height: 1.3;
+      color: #94a3b8;
+      white-space: nowrap;
     }
 
     .gm-vibe::after {
@@ -262,22 +275,17 @@
       top: 100%;
       transform: translateX(-50%);
       border: 5px solid transparent;
-      border-top-color: rgba(30, 41, 59, 0.9);
+      border-top-color: rgba(15, 23, 42, 0.94);
       filter: drop-shadow(0 2px 3px rgba(2, 6, 23, 0.35));
     }
 
-    .gm-marker.old .gm-vibe-inner {
-      opacity: 0.72;
-    }
-
     @media (prefers-reduced-motion: reduce) {
-
-      .gm-vibe,
-      .gm-vibe.is-new,
-      .gm-vibe.is-changed,
-      .gm-vibe-inner,
-      .gm-vibe.is-changed .gm-vibe-inner {
+      .gm-vibe-badge.is-fresh {
         animation: none;
+      }
+
+      .gm-vibe {
+        transition: none;
       }
     }
 
@@ -879,6 +887,7 @@
         locationPermission: "unknown",
         locationInFlight: false,
         vibeBusy: false,
+        vibeReveal: null,
         vibeDurationMode: "chips",
         vibeMinutes: 60,
         searchResults: [],
@@ -1148,6 +1157,7 @@
         L.control.zoom({ position: "bottomleft" }).addTo(map);
 
         state.map = map;
+        map.on("click", closeVibeCapsule);
         window.setTimeout(function () {
           map.invalidateSize();
         }, 120);
@@ -1173,12 +1183,52 @@
         return (km >= 10 ? Math.round(km) : km.toFixed(1).replace(".0", "")) + "km";
       }
 
-      function vibeBubbleHtml(user) {
+      // Kayfiyat matnidan badge uchun bitta emoji ajratadi.
+      function vibeEmoji(text) {
+        var chars = Array.from(String(text || "").trim());
+        if (!chars.length) {
+          return "✨";
+        }
+        var head = chars[0];
+        if (chars[1] === "\uFE0F" || chars[1] === "\u200D") {
+          head += chars[1];
+        }
+        return /^[0-9A-Za-z\u0400-\u04FF]/.test(head) ? "✨" : head;
+      }
+
+      // Muddati tugagan kayfiyat xaritada ko'rsatilmaydi.
+      function activeVibe(user) {
         if (!user || !user.vibe_text) {
           return "";
         }
-        return '<span class="gm-vibe"><span class="gm-vibe-inner">' +
-          escapeHtml(user.vibe_text) + '</span></span>';
+        if (!user.vibe_expires_at) {
+          return String(user.vibe_text);
+        }
+        var expires = Date.parse(user.vibe_expires_at);
+        if (!Number.isFinite(expires) || expires <= Date.now()) {
+          return "";
+        }
+        return String(user.vibe_text);
+      }
+
+      function vibeRemaining(user) {
+        var expires = Date.parse(user && user.vibe_expires_at ? user.vibe_expires_at : "");
+        if (!Number.isFinite(expires)) {
+          return "";
+        }
+        var minutes = Math.ceil(Math.max(0, expires - Date.now()) / 60000);
+        if (minutes <= 0) {
+          return "Hozir tugaydi";
+        }
+        if (minutes < 60) {
+          return minutes + " daqiqa qoldi";
+        }
+        var hours = Math.floor(minutes / 60);
+        var rest = minutes % 60;
+        if (hours >= 24 && rest === 0) {
+          return Math.round(hours / 24) + " kun qoldi";
+        }
+        return hours + " soat" + (rest ? " " + rest + " daqiqa" : "") + " qoldi";
       }
 
       // Kayfiyat matni yoki muddati o'zgarganini aniqlash uchun kalit.
@@ -1189,9 +1239,70 @@
         return String(user.vibe_text) + "|" + String(user.vibe_expires_at || "");
       }
 
-      // Kayfiyat kapsulasi paydo bo'lganda yoki o'zgarganda qisqa animatsiya beradi.
-      function applyVibeMotion(marker, mode) {
-        if (!marker || !mode) {
+      function revealKeyFor(user) {
+        return user && user.telegram_id != null ? String(user.telegram_id) : "";
+      }
+
+      function vibeBadgeHtml(user) {
+        if (!activeVibe(user)) {
+          return "";
+        }
+        return '<span class="gm-vibe-badge" aria-hidden="true">' +
+          escapeHtml(vibeEmoji(user.vibe_text)) + '</span>';
+      }
+
+      // To'liq matn va qolgan vaqt — faqat marker tanlanganda ochiladi.
+      function vibeCapsuleHtml(user, isOpen) {
+        var text = activeVibe(user);
+        if (!text) {
+          return "";
+        }
+        var remaining = vibeRemaining(user);
+        return '<span class="gm-vibe' + (isOpen ? ' is-open' : '') + '">' +
+          '<span class="gm-vibe-inner">' +
+          '<span class="gm-vibe-text">' + escapeHtml(text) + '</span>' +
+          (remaining ? '<span class="gm-vibe-time">' + escapeHtml(remaining) + '</span>' : '') +
+          '</span></span>';
+      }
+
+      // Badge yangi/o'zgargan kayfiyatda faqat bir marta yumshoq "pop" bo'ladi.
+      function flashVibeBadge(marker) {
+        var root = marker && marker.getElement ? marker.getElement() : null;
+        var badge = root ? root.querySelector(".gm-vibe-badge") : null;
+        if (!badge) {
+          return;
+        }
+        badge.classList.remove("is-fresh");
+        void badge.offsetWidth;
+        badge.classList.add("is-fresh");
+        badge.addEventListener("animationend", function () {
+          badge.classList.remove("is-fresh");
+        }, { once: true });
+      }
+
+      function closeVibeCapsule() {
+        var current = state.vibeReveal;
+        if (!current) {
+          return;
+        }
+        state.vibeReveal = null;
+        var root = current.marker && current.marker.getElement ? current.marker.getElement() : null;
+        var bubble = root ? root.querySelector(".gm-vibe") : null;
+        if (bubble) {
+          bubble.classList.remove("is-open");
+        }
+        if (current.marker && current.marker.setZIndexOffset) {
+          current.marker.setZIndexOffset(current.marker.__baseZ || 0);
+        }
+      }
+
+      function openVibeCapsule(marker, key) {
+        if (!marker || !key) {
+          return;
+        }
+        var alreadyOpen = Boolean(state.vibeReveal && state.vibeReveal.key === key);
+        closeVibeCapsule();
+        if (alreadyOpen) {
           return;
         }
         var root = marker.getElement ? marker.getElement() : null;
@@ -1199,9 +1310,36 @@
         if (!bubble) {
           return;
         }
-        bubble.classList.remove("is-new", "is-changed");
-        void bubble.offsetWidth;
-        bubble.classList.add(mode === "changed" ? "is-changed" : "is-new");
+        state.vibeReveal = { marker: marker, key: key };
+        bubble.classList.add("is-open");
+        marker.setZIndexOffset((marker.__baseZ || 0) + 1200);
+        haptic("light");
+      }
+
+
+      // Marker bosilganda: kayfiyatni ochadi, ikkinchi bosishda batafsil oynani beradi.
+      function handleVibeMarkerTap(marker, user) {
+        if (!user) {
+          return;
+        }
+        var key = revealKeyFor(user);
+        var isSelf = Boolean(state.me && key === revealKeyFor(state.me));
+        var isOpen = Boolean(state.vibeReveal && state.vibeReveal.key === key);
+        if (!activeVibe(user)) {
+          closeVibeCapsule();
+          if (!isSelf) {
+            openSheet(user);
+          }
+          return;
+        }
+        if (isOpen) {
+          closeVibeCapsule();
+          if (!isSelf) {
+            openSheet(user);
+          }
+          return;
+        }
+        openVibeCapsule(marker, key);
       }
 
       function nearbyBadgeHtml(user) {
@@ -1216,15 +1354,18 @@
         var ring = RING[status] || RING.old;
         var pulse = status === "online" ? '<span class="gm-pulse"></span>' : "";
         var dot = status === "online" ? '<span class="gm-dot"></span>' : "";
-        return '<div class="gm-marker ' + status + '">' + pulse + vibeBubbleHtml(user) +
+        var isOpen = Boolean(state.vibeReveal && state.vibeReveal.key === revealKeyFor(user));
+        return '<div class="gm-marker ' + status + '">' + pulse +
+          vibeCapsuleHtml(user, isOpen) + vibeBadgeHtml(user) +
           '<img src="' + source + '" alt="' + escapeHtml(user.full_name) + '" class="border-4 ' + ring + '">' +
           dot + nearbyBadgeHtml(user) + '</div>';
       }
 
       function selfMarkerHtml() {
         var source = escapeHtml(avatarFor(state.me));
+        var isOpen = Boolean(state.vibeReveal && state.me && state.vibeReveal.key === revealKeyFor(state.me));
         return '<div class="gm-marker self">' +
-          vibeBubbleHtml(state.me) +
+          vibeCapsuleHtml(state.me, isOpen) + vibeBadgeHtml(state.me) +
           '<img src="' + source + '" alt="Siz" class="border-4 border-blue-500">' +
           '<span class="gm-dot gm-dot-self"></span>' +
           '<span class="gm-badge">Siz</span>' +
@@ -1241,13 +1382,17 @@
           state.selfMarker = L.marker([lat, lng], {
             icon: makeIcon(initialHtml),
             zIndexOffset: 1000,
-            interactive: false,
+            interactive: true,
             keyboard: false
           }).addTo(state.map);
           state.selfMarker.__html = initialHtml;
           state.selfMarker.__vibeText = initialVibe;
+          state.selfMarker.__baseZ = 1000;
+          state.selfMarker.on("click", function () {
+            handleVibeMarkerTap(state.selfMarker, state.me);
+          });
           if (initialVibe) {
-            applyVibeMotion(state.selfMarker, "new");
+            flashVibeBadge(state.selfMarker);
           }
         } else {
           state.selfMarker.setLatLng([lat, lng]);
@@ -1270,15 +1415,16 @@
         if (previous === current) {
           return;
         }
-        var mode = "";
-        if (current) {
-          mode = previous ? "changed" : "new";
+        if (!current && state.vibeReveal && state.vibeReveal.key === revealKeyFor(state.me)) {
+          closeVibeCapsule();
         }
         var html = selfMarkerHtml();
         state.selfMarker.__html = html;
         state.selfMarker.__vibeText = current;
         state.selfMarker.setIcon(makeIcon(html));
-        applyVibeMotion(state.selfMarker, mode);
+        if (current) {
+          flashVibeBadge(state.selfMarker);
+        }
       }
 
       function updateOnlineLabel(onlineCount, locatedCount) {
@@ -1327,12 +1473,15 @@
             }
             marker.setLatLng([user.lat, user.lng]);
             var html = friendMarkerHtml(user, status);
+            if (!activeVibe(user) && state.vibeReveal && state.vibeReveal.key === revealKeyFor(user)) {
+              closeVibeCapsule();
+            }
             if (marker.__html !== html) {
               marker.setIcon(makeIcon(html));
               marker.__html = html;
             }
             if (vibeMode) {
-              applyVibeMotion(marker, vibeMode);
+              flashVibeBadge(marker);
             }
             marker.__vibeText = currentVibe;
             marker.__user = user;
@@ -1345,11 +1494,12 @@
             marker.__html = initialHtml;
             marker.__vibeText = currentVibe;
             marker.__user = user;
+            marker.__baseZ = 0;
             if (currentVibe) {
-              applyVibeMotion(marker, "new");
+              flashVibeBadge(marker);
             }
             marker.on("click", function () {
-              openSheet(marker.__user);
+              handleVibeMarkerTap(marker, marker.__user);
             });
             state.friendMarkers.set(user.telegram_id, marker);
           }
@@ -1362,6 +1512,9 @@
 
         state.friendMarkers.forEach(function (marker, id) {
           if (!alive.has(id)) {
+            if (state.vibeReveal && state.vibeReveal.marker === marker) {
+              state.vibeReveal = null;
+            }
             state.map.removeLayer(marker);
             state.friendMarkers.delete(id);
           }
@@ -1411,6 +1564,7 @@
         if (!user) {
           return;
         }
+        closeVibeCapsule();
         state.sheetUser = user;
         renderSheet();
         el.sheetBackdrop.classList.remove("hidden");
