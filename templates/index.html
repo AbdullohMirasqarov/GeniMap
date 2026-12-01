@@ -173,26 +173,86 @@
       }
     }
 
-    /* Aktiv vibe — avatar tepasidagi kichik speech bubble */
+    /* Aktiv kayfiyat — avatar tepasidagi glassmorphism kapsula */
+    @keyframes vibePopIn {
+      0% {
+        opacity: 0;
+        transform: translateX(-50%) translateY(4px) scale(0.82);
+      }
+
+      70% {
+        opacity: 1;
+        transform: translateX(-50%) translateY(-1px) scale(1.03);
+      }
+
+      100% {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0) scale(1);
+      }
+    }
+
+    @keyframes vibeFloat {
+
+      0%,
+      100% {
+        transform: translateY(0);
+      }
+
+      50% {
+        transform: translateY(-2.5px);
+      }
+    }
+
+    @keyframes vibeHighlight {
+      0% {
+        box-shadow: 0 8px 22px rgba(2, 6, 23, 0.55), 0 0 0 0 rgba(56, 189, 248, 0.5);
+      }
+
+      100% {
+        box-shadow: 0 8px 22px rgba(2, 6, 23, 0.55), 0 0 0 7px rgba(56, 189, 248, 0);
+      }
+    }
+
     .gm-vibe {
       position: absolute;
       left: 50%;
-      bottom: calc(100% + 2px);
+      bottom: calc(100% + 7px);
+      z-index: 5;
+      max-width: min(170px, 46vw);
       transform: translateX(-50%);
-      max-width: 124px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      padding: 3px 8px;
-      border-radius: 9999px;
-      background: #fef3c7;
-      color: #1f2937;
-      font-size: 10px;
-      font-weight: 800;
-      letter-spacing: -0.01em;
-      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
-      border: 1.5px solid rgba(255, 255, 255, 0.75);
+      transform-origin: 50% 100%;
       pointer-events: none;
+    }
+
+    .gm-vibe.is-new,
+    .gm-vibe.is-changed {
+      animation: vibePopIn 0.34s cubic-bezier(0.22, 1.4, 0.36, 1) both;
+    }
+
+    .gm-vibe-inner {
+      display: block;
+      max-width: 100%;
+      overflow: hidden;
+      padding: 4px 10px;
+      border-radius: 9999px;
+      background: rgba(15, 23, 42, 0.72);
+      color: #e2e8f0;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      line-height: 1.3;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      box-shadow: 0 8px 22px rgba(2, 6, 23, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
+      animation: vibeFloat 3.5s ease-in-out infinite;
+      will-change: transform;
+    }
+
+    .gm-vibe.is-changed .gm-vibe-inner {
+      animation: vibeFloat 3.5s ease-in-out infinite, vibeHighlight 1.2s ease-out 1;
     }
 
     .gm-vibe::after {
@@ -202,12 +262,23 @@
       top: 100%;
       transform: translateX(-50%);
       border: 5px solid transparent;
-      border-top-color: #fef3c7;
+      border-top-color: rgba(30, 41, 59, 0.9);
+      filter: drop-shadow(0 2px 3px rgba(2, 6, 23, 0.35));
     }
 
-    .gm-marker.old .gm-vibe {
+    .gm-marker.old .gm-vibe-inner {
       opacity: 0.72;
-      filter: grayscale(0.3);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+
+      .gm-vibe,
+      .gm-vibe.is-new,
+      .gm-vibe.is-changed,
+      .gm-vibe-inner,
+      .gm-vibe.is-changed .gm-vibe-inner {
+        animation: none;
+      }
     }
 
     /* "Bir ko'chada" — yaqin do'st belgisi */
@@ -310,7 +381,7 @@
         <span class="text-2xl leading-none">📍</span>
         <div>
           <p class="text-sm font-extrabold leading-none tracking-tight">GeniMap</p>
-          <p id="online-count" class="mt-1 text-[11px] font-medium leading-none text-gray-400">Atrofingiz ko'rilmoqda…</p>
+          <p id="online-count" class="mt-1 text-[11px] font-medium leading-none text-gray-400">Yaqin atrof ko'rilmoqda…</p>
         </div>
       </div>
 
@@ -328,44 +399,50 @@
   </div>
 
   <button id="ghost-btn" type="button"
-    class="fixed bottom-[calc(env(safe-area-inset-bottom)+1.25rem)] right-4 z-[550] flex items-center gap-2 rounded-2xl bg-gradient-to-r from-purple-600 via-fuchsia-600 to-indigo-600 px-4 py-3 text-sm font-extrabold text-white shadow-[0_14px_34px_-10px_rgba(168,85,247,0.95)] ring-1 ring-white/25 transition active:scale-95"
-    aria-haspopup="dialog" aria-controls="ghost-modal">
-    <span class="text-lg leading-none">👻</span>
-    <span>Sharpa Rejimi (Premium)</span>
+    class="fixed bottom-[calc(env(safe-area-inset-bottom)+1.25rem)] right-4 z-[550] flex items-center gap-1.5 rounded-full bg-gradient-to-r from-purple-600 via-fuchsia-600 to-indigo-600 px-3 py-2 text-[11px] font-extrabold text-white shadow-[0_10px_24px_-10px_rgba(168,85,247,0.95)] ring-1 ring-white/25 transition active:scale-95"
+    aria-label="Sharpa rejimi (Premium)" aria-haspopup="dialog" aria-controls="ghost-modal">
+    <span class="text-base leading-none">👻</span>
+    <span>Sharpa (Premium)</span>
   </button>
 
-  <div class="fixed bottom-[calc(env(safe-area-inset-bottom)+5.75rem)] right-4 z-[550] flex flex-col items-center gap-3">
+  <div class="fixed bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] right-4 z-[550] flex flex-col items-center gap-2">
     <button id="search-users-btn" type="button"
-      class="flex h-12 w-12 items-center justify-center rounded-full bg-gray-900/90 text-xl shadow-xl ring-1 ring-white/15 backdrop-blur-md transition active:scale-95"
+      class="flex w-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-gray-900/90 py-1.5 shadow-xl ring-1 ring-white/15 backdrop-blur-md transition active:scale-95"
       aria-label="Xaritadagi odamlarni qidirish" aria-haspopup="dialog" aria-controls="search-modal">
-      🔍
+      <span class="text-lg leading-none">🔍</span>
+      <span class="text-[10px] font-bold leading-none text-gray-200">Qidiruv</span>
     </button>
     <button id="vibe-btn" type="button"
-      class="relative flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-fuchsia-500 via-purple-500 to-indigo-500 text-xl shadow-[0_12px_28px_-8px_rgba(168,85,247,0.9)] ring-1 ring-white/25 transition active:scale-95"
-      aria-label="Vibe (status) qo'yish" aria-haspopup="dialog" aria-controls="vibe-modal">
-      ✨
+      class="relative flex w-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-gradient-to-br from-fuchsia-500 via-purple-500 to-indigo-500 py-1.5 shadow-[0_12px_28px_-8px_rgba(168,85,247,0.9)] ring-1 ring-white/25 transition active:scale-95"
+      aria-label="Kayfiyat qo'yish" aria-haspopup="dialog" aria-controls="vibe-modal">
+      <span class="text-lg leading-none">✨</span>
+      <span class="text-[10px] font-bold leading-none text-white">Kayfiyat</span>
       <span id="vibe-dot"
-        class="absolute -right-0.5 -top-0.5 hidden h-3.5 w-3.5 rounded-full bg-amber-400 ring-2 ring-gray-950"></span>
+        class="absolute -right-1 -top-1 hidden h-3.5 w-3.5 rounded-full bg-amber-400 ring-2 ring-gray-950"></span>
     </button>
     <button id="recap-btn" type="button"
-      class="flex h-12 w-12 items-center justify-center rounded-full bg-gray-900/90 text-xl shadow-xl ring-1 ring-white/15 backdrop-blur-md transition active:scale-95"
+      class="flex w-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-gray-900/90 py-1.5 shadow-xl ring-1 ring-white/15 backdrop-blur-md transition active:scale-95"
       aria-label="Haftalik xulosa" aria-haspopup="dialog" aria-controls="recap-modal">
-      📊
+      <span class="text-lg leading-none">📊</span>
+      <span class="text-[10px] font-bold leading-none text-gray-200">Xulosa</span>
     </button>
     <button id="locate-btn" type="button"
-      class="hidden h-12 w-12 items-center justify-center rounded-full bg-gray-900/90 text-xl shadow-xl ring-1 ring-white/15 backdrop-blur-md transition active:scale-95"
+      class="hidden w-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-gray-900/90 py-1.5 shadow-xl ring-1 ring-white/15 backdrop-blur-md transition active:scale-95"
       aria-label="Joylashuvni yangilash">
-      📍
+      <span class="text-lg leading-none">📍</span>
+      <span class="text-[10px] font-bold leading-none text-gray-200">Joylashuv</span>
     </button>
     <button id="settings-btn" type="button"
-      class="flex h-12 w-12 items-center justify-center rounded-full bg-gray-900/90 text-xl shadow-xl ring-1 ring-white/15 backdrop-blur-md transition active:scale-95"
+      class="flex w-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-gray-900/90 py-1.5 shadow-xl ring-1 ring-white/15 backdrop-blur-md transition active:scale-95"
       aria-label="Maxfiylik sozlamalari" aria-haspopup="dialog" aria-controls="settings-modal">
-      ⚙️
+      <span class="text-lg leading-none">⚙️</span>
+      <span class="text-[10px] font-bold leading-none text-gray-200">Maxfiylik</span>
     </button>
     <button id="friends-btn" type="button"
-      class="relative flex h-12 w-12 items-center justify-center rounded-full bg-gray-900/90 text-xl shadow-xl ring-1 ring-white/15 backdrop-blur-md transition active:scale-95"
+      class="relative flex w-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-gray-900/90 py-1.5 shadow-xl ring-1 ring-white/15 backdrop-blur-md transition active:scale-95"
       aria-label="Do'stlar ro'yxati" aria-haspopup="dialog" aria-controls="friends-modal">
-      👥
+      <span class="text-lg leading-none">👥</span>
+      <span class="text-[10px] font-bold leading-none text-gray-200">Do'stlar</span>
       <span id="requests-badge"
         class="absolute -right-1 -top-1 hidden min-w-[20px] items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.5 text-[11px] font-extrabold leading-none text-white shadow-lg ring-2 ring-gray-950">0</span>
     </button>
@@ -394,7 +471,7 @@
 
     <button id="ping-btn" type="button"
       class="mt-5 w-full rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 px-4 py-3.5 text-base font-extrabold text-gray-950 shadow-lg shadow-emerald-500/20 transition active:scale-[0.98] disabled:opacity-60">
-      Qayerdasan? (Ping) 📣
+      Qayerdasan? 📣
     </button>
 
     <button id="friend-btn" type="button"
@@ -415,11 +492,11 @@
       class="w-full max-w-sm rounded-3xl bg-gradient-to-b from-purple-950/95 to-gray-900 p-6 shadow-2xl ring-1 ring-purple-500/30">
       <div class="text-center text-5xl leading-none">👻</div>
       <h2 id="ghost-title" class="mt-4 text-center text-xl font-extrabold text-white">
-        Sharpa Rejimi <span class="text-purple-300">(Premium)</span>
+        Sharpa <span class="text-purple-300">(Premium)</span>
       </h2>
       <p class="mt-3 text-center text-sm leading-relaxed text-gray-300">
-        Tez orada 🚀 Xaritada ko'rinmasdan do'stlaringizni kuzatish imkoniyati. Hozircha
-        <span class="font-semibold text-purple-200">Hech kimga</span> rejimini sinab ko'ring.
+        Tez orada: xaritada ko'rinmasdan do'stlarni kuzatish. Hozircha
+        <span class="font-semibold text-purple-200">«Hech kimga»</span> rejimini sinab ko'ring.
       </p>
       <div class="mt-5 space-y-2 rounded-2xl bg-black/25 p-3 text-xs text-purple-200/90 ring-1 ring-white/5">
         <p class="flex items-center gap-2"><span>🫥</span> Xaritada ko'rinmaslik</p>
@@ -440,7 +517,7 @@
       <div class="flex items-start justify-between gap-3">
         <div>
           <h2 id="settings-title" class="text-lg font-extrabold text-white">⚙️ Maxfiylik</h2>
-          <p class="mt-1 text-xs leading-relaxed text-gray-400">Kim sizni xaritada ko'rishini o'zingiz hal qilasiz 👇</p>
+          <p class="mt-1 text-xs leading-relaxed text-gray-400">Kim sizni ko'rishini o'zingiz tanlaysiz 👇</p>
         </div>
         <button id="settings-close" type="button" aria-label="Yopish"
           class="rounded-full bg-white/10 px-2.5 py-1 text-sm font-bold text-gray-300 transition hover:bg-white/15 active:scale-95">
@@ -454,7 +531,7 @@
           <input type="radio" name="visibility" value="all" class="mt-0.5 h-4 w-4 shrink-0 accent-indigo-500">
           <span class="min-w-0 flex-1">
             <span class="block text-sm font-semibold text-gray-100">Hammaga 🌍</span>
-            <span class="mt-1 block text-sm font-normal leading-snug text-gray-400">Sizni hamma ko'radi. Siz ham barcha foydalanuvchilarni ko'ra olasiz.</span>
+            <span class="mt-1 block text-sm font-normal leading-snug text-gray-400">Sizni hamma ko'radi, siz ham hammasini.</span>
           </span>
         </label>
         <label
@@ -462,7 +539,7 @@
           <input type="radio" name="visibility" value="friends" class="mt-0.5 h-4 w-4 shrink-0 accent-indigo-500">
           <span class="min-w-0 flex-1">
             <span class="block text-sm font-semibold text-gray-100">Faqat do'stlarga 🤝</span>
-            <span class="mt-1 block text-sm font-normal leading-snug text-gray-400">Faqat tasdiqlangan do'stlaringiz ko'radi. Siz ham faqat ularni ko'rasiz.</span>
+            <span class="mt-1 block text-sm font-normal leading-snug text-gray-400">Faqat do'stlar ko'radi, siz ham faqat ularni.</span>
           </span>
         </label>
         <label
@@ -470,12 +547,12 @@
           <input type="radio" name="visibility" value="none" class="mt-0.5 h-4 w-4 shrink-0 accent-indigo-500">
           <span class="min-w-0 flex-1">
             <span class="block text-sm font-semibold text-gray-100">Hech kimga 🚫</span>
-            <span class="mt-1 block text-sm font-normal leading-snug text-gray-400">Siz xaritadan yo'qolasiz. Lekin siz ham hech kimni ko'ra olmaysiz (Sharpa rejimi tez orada).</span>
+            <span class="mt-1 block text-sm font-normal leading-snug text-gray-400">Xaritadan yo'qolasiz va hech kimni ko'rmaysiz.</span>
           </span>
         </label>
       </div>
 
-      <p class="mt-3 text-center text-[11px] font-medium text-gray-500">Tanlov darhol saqlanadi — xaritani yangilash shart emas.</p>
+      <p class="mt-3 text-center text-[11px] font-medium text-gray-500">Tanlov darhol saqlanadi.</p>
       <p id="settings-status" class="mt-1 min-h-[1rem] text-center text-xs font-medium text-gray-400"></p>
     </div>
   </div>
@@ -487,7 +564,7 @@
       class="no-scrollbar gm-fade-in max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-gray-900 p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-2xl ring-1 ring-white/10 sm:rounded-3xl">
       <div class="flex items-start justify-between gap-3">
         <div>
-          <h2 id="vibe-title" class="text-lg font-extrabold text-white">✨ Vibe (status)</h2>
+          <h2 id="vibe-title" class="text-lg font-extrabold text-white">✨ Kayfiyat</h2>
           <p class="mt-1 text-xs leading-relaxed text-gray-400">Do'stlaringiz xaritada nima
             qilayotganingizni ko'radi.</p>
         </div>
@@ -499,18 +576,12 @@
 
       <div id="vibe-current"
         class="mt-4 hidden rounded-2xl bg-gradient-to-r from-amber-400/20 to-fuchsia-500/20 p-3.5 ring-1 ring-amber-300/30">
-        <p class="text-[11px] font-extrabold uppercase tracking-wide text-amber-200">Hozirgi vibe</p>
-        <div class="mt-1 flex items-center gap-2">
-          <p id="vibe-current-text" class="min-w-0 flex-1 truncate text-sm font-extrabold text-white"></p>
-          <button id="vibe-clear" type="button"
-            class="shrink-0 rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-gray-200 ring-1 ring-white/10 transition active:scale-95">
-            O'chirish
-          </button>
-        </div>
+        <p class="text-[11px] font-extrabold uppercase tracking-wide text-amber-200">Hozir</p>
+        <p id="vibe-current-text" class="mt-1 truncate text-sm font-extrabold text-white"></p>
         <p id="vibe-current-until" class="mt-1 text-[11px] font-medium text-amber-100/70"></p>
       </div>
 
-      <p class="mt-5 text-[11px] font-extrabold uppercase tracking-wide text-gray-400">1 · Nima qilyapsiz?</p>
+      <p class="mt-5 text-[11px] font-extrabold uppercase tracking-wide text-gray-400">Nima qilyapsiz?</p>
       <div class="mt-2 flex flex-wrap gap-2">
         <button type="button" data-vibe="☕ Kofe"
           class="vibe-chip rounded-full bg-white/5 px-3 py-2 text-xs font-bold text-gray-200 ring-1 ring-white/10 transition active:scale-95">☕ Kofe</button>
@@ -524,70 +595,52 @@
           class="vibe-chip rounded-full bg-white/5 px-3 py-2 text-xs font-bold text-gray-200 ring-1 ring-white/10 transition active:scale-95">🏠 Uyda</button>
       </div>
       <input id="vibe-text" type="text" maxlength="60" autocomplete="off"
-        placeholder="Yoki o'zingiz yozing: «Kofe ichyapman ☕»"
+        placeholder="Yoki o'zingiz yozing…"
         class="mt-2.5 w-full rounded-xl bg-white/5 px-3.5 py-2.5 text-sm font-medium text-white placeholder-gray-500 ring-1 ring-white/10 outline-none focus:ring-2 focus:ring-amber-400/60">
 
-      <p class="mt-5 text-[11px] font-extrabold uppercase tracking-wide text-gray-400">2 · Qancha vaqtga?
-      </p>
+      <p class="mt-5 text-[11px] font-extrabold uppercase tracking-wide text-gray-400">Qancha vaqtga?</p>
       <div id="vibe-durations" class="mt-2 flex flex-wrap gap-2">
         <button type="button" data-minutes="20"
-          class="duration-chip rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold text-gray-200 transition active:scale-95">20
-          daqiqa</button>
+          class="duration-chip rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold text-gray-200 transition active:scale-95">20 daq</button>
         <button type="button" data-minutes="60"
-          class="duration-chip is-active rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold text-gray-200 transition active:scale-95">1
-          soat</button>
+          class="duration-chip is-active rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold text-gray-200 transition active:scale-95">1 soat</button>
         <button type="button" data-minutes="120"
-          class="duration-chip rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold text-gray-200 transition active:scale-95">2
-          soat</button>
-        <button type="button" data-minutes="360"
-          class="duration-chip rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold text-gray-200 transition active:scale-95">6
-          soat</button>
+          class="duration-chip rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold text-gray-200 transition active:scale-95">2 soat</button>
         <button type="button" data-minutes="1440"
-          class="duration-chip rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold text-gray-200 transition active:scale-95">24
-          soat</button>
+          class="duration-chip rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold text-gray-200 transition active:scale-95">24 soat</button>
       </div>
 
-      <div class="mt-3 grid grid-cols-2 gap-2">
-        <label class="rounded-xl bg-white/5 px-3 py-2 ring-1 ring-white/10">
-          <span class="block text-[10px] font-bold uppercase tracking-wide text-gray-400">Soat</span>
-          <input id="vibe-hours" type="number" min="0" max="168" inputmode="numeric" value="0"
-            class="mt-0.5 w-full bg-transparent text-base font-extrabold text-white outline-none">
-        </label>
-        <label class="rounded-xl bg-white/5 px-3 py-2 ring-1 ring-white/10">
-          <span class="block text-[10px] font-bold uppercase tracking-wide text-gray-400">Daqiqa</span>
-          <input id="vibe-minutes-input" type="number" min="0" max="59" inputmode="numeric" value="30"
-            class="mt-0.5 w-full bg-transparent text-base font-extrabold text-white outline-none">
-        </label>
-      </div>
-
-      <div class="mt-3 rounded-2xl bg-white/5 p-3 ring-1 ring-white/10">
-        <p class="text-[11px] font-extrabold uppercase tracking-wide text-gray-400">Vaqt oralig'i</p>
-        <div class="mt-2 grid grid-cols-2 gap-2">
-          <label class="rounded-xl bg-black/20 px-3 py-2">
-            <span class="block text-[10px] font-bold text-gray-400">Boshlanish</span>
+      <div class="mt-2.5 rounded-2xl bg-white/5 p-3 ring-1 ring-white/10">
+        <p class="text-[10px] font-bold text-gray-400">Yoki aniq vaqt oralig'i</p>
+        <div class="mt-1.5 grid grid-cols-2 gap-2">
+          <label class="rounded-xl bg-black/20 px-3 py-1.5">
+            <span class="block text-[10px] font-bold text-gray-400">Dan</span>
             <input id="vibe-range-start" type="time"
               class="mt-0.5 w-full bg-transparent text-sm font-bold text-white outline-none">
           </label>
-          <label class="rounded-xl bg-black/20 px-3 py-2">
-            <span class="block text-[10px] font-bold text-gray-400">Tugash</span>
+          <label class="rounded-xl bg-black/20 px-3 py-1.5">
+            <span class="block text-[10px] font-bold text-gray-400">Gacha</span>
             <input id="vibe-range-end" type="time"
               class="mt-0.5 w-full bg-transparent text-sm font-bold text-white outline-none">
           </label>
         </div>
-        <p class="mt-1.5 text-[10px] leading-snug text-gray-500">Tugash vaqti avtomatik `expires_at`
-          bo'ladi. Masalan 10:00 → 12:00.</p>
+        <p class="mt-1.5 text-[10px] leading-snug text-gray-500">Masalan: 10:00 — 12:00</p>
       </div>
 
       <p id="vibe-summary"
         class="mt-3 rounded-xl bg-emerald-500/10 px-3 py-2 text-center text-xs font-semibold text-emerald-200 ring-1 ring-emerald-400/20">
       </p>
 
-      <button id="vibe-save" type="button"
-        class="mt-3 w-full rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-400 to-orange-400 px-4 py-3.5 text-base font-extrabold text-gray-950 shadow-lg shadow-amber-500/20 transition active:scale-[0.98] disabled:opacity-60">
-        Vibe'ni yoqish ✨
-      </button>
-      <p class="mt-2 text-center text-[10px] leading-snug text-gray-500">Tezkor tugmalar tanlangan muddat
-        bilan darhol yoqiladi ⚡</p>
+      <div class="mt-3 grid grid-cols-2 gap-2">
+        <button id="vibe-save" type="button"
+          class="rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-400 to-orange-400 px-4 py-3.5 text-base font-extrabold text-gray-950 shadow-lg shadow-amber-500/20 transition active:scale-[0.98] disabled:opacity-60">
+          Saqlash
+        </button>
+        <button id="vibe-clear" type="button"
+          class="rounded-2xl bg-white/10 px-4 py-3.5 text-base font-bold text-gray-200 ring-1 ring-white/10 transition hover:bg-white/15 active:scale-[0.98] disabled:opacity-40">
+          O'chirish
+        </button>
+      </div>
     </div>
   </div>
 
@@ -601,8 +654,7 @@
           class="absolute right-4 top-4 rounded-full bg-white/10 px-2.5 py-1 text-sm font-bold text-gray-300 transition hover:bg-white/15 active:scale-95">
           ✕
         </button>
-        <p class="text-[11px] font-extrabold uppercase tracking-[0.2em] text-indigo-300">Map Recap</p>
-        <h2 id="recap-title" class="mt-1 text-2xl font-extrabold leading-tight text-white">📊 Haftalik xulosa
+        <h2 id="recap-title" class="text-2xl font-extrabold leading-tight text-white">📊 Haftalik xulosa
         </h2>
         <p id="recap-period" class="mt-1 text-xs font-medium text-gray-400">So'nggi 7 kun</p>
 
@@ -610,8 +662,7 @@
         <p id="recap-vibe"
           class="mt-3 rounded-2xl bg-amber-400/10 px-3 py-2.5 text-center text-xs font-semibold text-amber-200 ring-1 ring-amber-300/20">
         </p>
-        <p class="mt-3 text-center text-[10px] leading-snug text-gray-500">Har kuni xaritaga kirib
-          seriyani oshiring 🔥</p>
+        <p class="mt-3 text-center text-[10px] leading-snug text-gray-500">Har kun kirib seriyani oshiring 🔥</p>
       </div>
     </div>
   </div>
@@ -623,8 +674,8 @@
       <div class="flex items-start justify-between gap-3">
         <div>
           <h2 id="search-title" class="text-lg font-extrabold text-white">🔍 Xaritadagi odamlar</h2>
-          <p class="mt-1 text-xs leading-relaxed text-gray-400">Ism yoki @username bo'yicha qidiring —
-            topilgan odamga uchib borib, do'stlik so'rovini yuborishingiz mumkin.</p>
+          <p class="mt-1 text-xs leading-relaxed text-gray-400">Ism yoki @username yozing — topilgan
+            odamga o'tib, do'stlashishingiz mumkin.</p>
         </div>
         <button id="search-close" type="button" aria-label="Yopish"
           class="rounded-full bg-white/10 px-2.5 py-1 text-sm font-bold text-gray-300 transition hover:bg-white/15 active:scale-95">
@@ -661,11 +712,11 @@
           <span id="requests-count"
             class="rounded-full bg-indigo-500/25 px-2 py-0.5 text-[11px] font-bold text-indigo-100">0</span>
         </div>
-        <p class="mt-1 text-[11px] leading-snug text-indigo-200/70">Qabul qilsangiz, xaritada bir-biringizni ko'rasiz.</p>
+        <p class="mt-1 text-[11px] leading-snug text-indigo-200/70">Qabul qilsangiz, xaritada ko'rasiz.</p>
         <ul id="requests-list" class="no-scrollbar mt-2 max-h-44 space-y-2 overflow-y-auto"></ul>
       </div>
 
-      <input id="friends-search" type="search" placeholder="Ism yoki username bo'yicha qidirish…" autocomplete="off"
+      <input id="friends-search" type="search" placeholder="Ism yoki @username…" autocomplete="off"
         class="mt-4 w-full rounded-xl bg-white/5 px-3.5 py-2.5 text-sm font-medium text-white placeholder-gray-500 ring-1 ring-white/10 outline-none focus:ring-2 focus:ring-indigo-400/60">
 
       <p id="friends-empty" class="mt-4 text-center text-sm font-medium text-gray-400">Do'stlar yuklanmoqda…</p>
@@ -914,8 +965,6 @@
         vibeClear: document.getElementById("vibe-clear"),
         vibeText: document.getElementById("vibe-text"),
         vibeDurations: document.getElementById("vibe-durations"),
-        vibeHours: document.getElementById("vibe-hours"),
-        vibeMinutesInput: document.getElementById("vibe-minutes-input"),
         vibeRangeStart: document.getElementById("vibe-range-start"),
         vibeRangeEnd: document.getElementById("vibe-range-end"),
         vibeSummary: document.getElementById("vibe-summary"),
@@ -1128,7 +1177,31 @@
         if (!user || !user.vibe_text) {
           return "";
         }
-        return '<span class="gm-vibe">' + escapeHtml(user.vibe_text) + '</span>';
+        return '<span class="gm-vibe"><span class="gm-vibe-inner">' +
+          escapeHtml(user.vibe_text) + '</span></span>';
+      }
+
+      // Kayfiyat matni yoki muddati o'zgarganini aniqlash uchun kalit.
+      function vibeSignature(user) {
+        if (!user || !user.vibe_text) {
+          return "";
+        }
+        return String(user.vibe_text) + "|" + String(user.vibe_expires_at || "");
+      }
+
+      // Kayfiyat kapsulasi paydo bo'lganda yoki o'zgarganda qisqa animatsiya beradi.
+      function applyVibeMotion(marker, mode) {
+        if (!marker || !mode) {
+          return;
+        }
+        var root = marker.getElement ? marker.getElement() : null;
+        var bubble = root ? root.querySelector(".gm-vibe") : null;
+        if (!bubble) {
+          return;
+        }
+        bubble.classList.remove("is-new", "is-changed");
+        void bubble.offsetWidth;
+        bubble.classList.add(mode === "changed" ? "is-changed" : "is-new");
       }
 
       function nearbyBadgeHtml(user) {
@@ -1163,21 +1236,49 @@
           return;
         }
         if (!state.selfMarker) {
+          var initialHtml = selfMarkerHtml();
+          var initialVibe = vibeSignature(state.me);
           state.selfMarker = L.marker([lat, lng], {
-            icon: makeIcon(selfMarkerHtml()),
+            icon: makeIcon(initialHtml),
             zIndexOffset: 1000,
             interactive: false,
             keyboard: false
           }).addTo(state.map);
+          state.selfMarker.__html = initialHtml;
+          state.selfMarker.__vibeText = initialVibe;
+          if (initialVibe) {
+            applyVibeMotion(state.selfMarker, "new");
+          }
         } else {
           state.selfMarker.setLatLng([lat, lng]);
-          state.selfMarker.setIcon(makeIcon(selfMarkerHtml()));
+          paintSelfVibe();
         }
 
         if (!state.centered) {
           state.map.setView([lat, lng], 15);
           state.centered = true;
         }
+      }
+
+      // O'z kayfiyati o'zgargandagina o'z markerini yangilaydi.
+      function paintSelfVibe() {
+        if (!state.map || !state.selfMarker) {
+          return;
+        }
+        var current = vibeSignature(state.me);
+        var previous = state.selfMarker.__vibeText || "";
+        if (previous === current) {
+          return;
+        }
+        var mode = "";
+        if (current) {
+          mode = previous ? "changed" : "new";
+        }
+        var html = selfMarkerHtml();
+        state.selfMarker.__html = html;
+        state.selfMarker.__vibeText = current;
+        state.selfMarker.setIcon(makeIcon(html));
+        applyVibeMotion(state.selfMarker, mode);
       }
 
       function updateOnlineLabel(onlineCount, locatedCount) {
@@ -1213,16 +1314,40 @@
           }
           alive.add(user.telegram_id);
 
-          var icon = makeIcon(friendMarkerHtml(user, status));
+          var currentVibe = vibeSignature(user);
           var marker = state.friendMarkers.get(user.telegram_id);
 
           if (marker) {
+            var previousVibe = marker.__vibeText || "";
+            var vibeMode = "";
+            if (currentVibe && !previousVibe) {
+              vibeMode = "new";
+            } else if (currentVibe && previousVibe !== currentVibe) {
+              vibeMode = "changed";
+            }
             marker.setLatLng([user.lat, user.lng]);
-            marker.setIcon(icon);
+            var html = friendMarkerHtml(user, status);
+            if (marker.__html !== html) {
+              marker.setIcon(makeIcon(html));
+              marker.__html = html;
+            }
+            if (vibeMode) {
+              applyVibeMotion(marker, vibeMode);
+            }
+            marker.__vibeText = currentVibe;
             marker.__user = user;
           } else {
-            marker = L.marker([user.lat, user.lng], { icon: icon, title: user.full_name }).addTo(state.map);
+            var initialHtml = friendMarkerHtml(user, status);
+            marker = L.marker([user.lat, user.lng], {
+              icon: makeIcon(initialHtml),
+              title: user.full_name
+            }).addTo(state.map);
+            marker.__html = initialHtml;
+            marker.__vibeText = currentVibe;
             marker.__user = user;
+            if (currentVibe) {
+              applyVibeMotion(marker, "new");
+            }
             marker.on("click", function () {
               openSheet(marker.__user);
             });
@@ -1255,7 +1380,7 @@
         el.sheetAvatar.alt = user.full_name || "Foydalanuvchi";
         el.sheetAvatar.className = "h-16 w-16 shrink-0 rounded-full border-4 bg-gray-800 object-cover " + (RING[status] || RING.old);
         el.sheetName.textContent = user.full_name || "GeniMap foydalanuvchisi";
-        el.sheetUsername.textContent = user.username ? "@" + user.username : "Telegram username yo'q";
+        el.sheetUsername.textContent = user.username ? "@" + user.username : "Username yo'q";
         el.sheetLastSeen.textContent = "Oxirgi marta: " + formatLastSeen(user.last_updated) +
           (user.is_ghost ? " · 👻 sharpa rejimida" : "");
 
@@ -1577,7 +1702,7 @@
           return;
         }
 
-        var originalLabel = "Qayerdasan? (Ping) 📣";
+        var originalLabel = "Qayerdasan? 📣";
         el.pingButton.disabled = true;
         el.pingButton.textContent = "Yuborilmoqda…";
 
@@ -1918,30 +2043,30 @@
         if (visibility === "none") {
           variant = {
             emoji: "🚫",
-            title: "Siz xaritada ko'rinmaysiz",
-            text: "«Hech kimga» rejimi yoqilgan — shu sababli siz ham hech kimni ko'rmaysiz.",
-            steps: ["«Hammaga» yoki «Faqat do'stlarga»ni tanlang", "Xarita darhol yangilanadi"]
+            title: "Xarita sizga yopiq",
+            text: "«Hech kimga» rejimi yoniq — shuning uchun hech kimni ko'rmaysiz.",
+            steps: ["«Maxfiylik»ni oching", "«Hammaga» yoki «Faqat do'stlarga»ni tanlang"]
           };
         } else if (state.requests.length > 0) {
           variant = {
             emoji: "🔔",
-            title: state.requests.length + " ta do'stlik so'rovi kutmoqda",
-            text: "So'rovni qabul qilsangiz, u darhol xaritada paydo bo'ladi.",
-            steps: ["Do'stlar bo'limini oching", "✅ yoki ✕ bilan javob bering"]
+            title: state.requests.length + " ta so'rov kutmoqda",
+            text: "Qabul qilsangiz, u xaritada ko'rinadi.",
+            steps: ["«Do'stlar»ni oching", "✅ yoki ✕ bilan javob bering"]
           };
         } else if (visibility === "friends" && state.friendsLoaded && state.friends.length === 0) {
           variant = {
             emoji: "👥",
             title: "Hali do'stlaringiz yo'q",
-            text: "«Faqat do'stlarga» rejimidasiz, shuning uchun faqat do'stlaringiz ko'rinadi.",
-            steps: ["Xaritadagi markerni bosing", "«➕ Do'stlikka chorlash»ni tanlang", "Tasdiqlanishini kuting"]
+            text: "«Faqat do'stlarga» rejimidasiz — faqat do'stlar ko'rinadi.",
+            steps: ["Xaritadan odam tanlang", "«➕ Do'stlikka chorlash»ni bosing"]
           };
         } else {
           variant = {
             emoji: "🌍",
-            title: "Atrofingiz hozircha bo'sh",
-            text: "Xarita jonlanishi uchun boshqalar ham joylashuvini ulashishi kerak.",
-            steps: ["Do'stlaringizni taklif qiling", "Joylashuvingiz ulanganini tekshiring"]
+            title: "Atrofingiz bo'sh",
+            text: "Yaqin atrofda hozircha hech kim yo'q.",
+            steps: ["Do'stlaringizni taklif qiling", "Joylashuv yoniqligini tekshiring"]
           };
         }
 
@@ -2001,8 +2126,8 @@
             el.friendsEmpty.textContent = "Do'stlar yuklanmoqda…";
           } else {
             el.friendsEmpty.textContent = state.friends.length === 0
-              ? "Hali do'stlaringiz yo'q 👀 Xaritadagi markerni bosib “➕ Do'stlikka chorlash”ni tanlang."
-              : "Bu ism bo'yicha hech kim topilmadi 🔍";
+              ? "Hali do'stlaringiz yo'q — xaritadan odam tanlab, do'stlikka chorlang."
+              : "Bu ism topilmadi 🔍";
           }
           el.friendsEmpty.classList.remove("hidden");
         } else {
@@ -2077,7 +2202,7 @@
         var query = state.searchQuery.trim();
         if (!query) {
           el.searchResults.innerHTML = "";
-          el.searchStatus.textContent = "Ism yoki @username yozing — xaritadagi barcha ochiq odamlar orasidan qidiramiz.";
+          el.searchStatus.textContent = "Ism yoki @username yozing — masalan, «Ali» yoki «@ali».";
           el.searchStatus.classList.remove("hidden");
           return;
         }
@@ -2089,7 +2214,7 @@
         }
         if (!state.searchResults.length) {
           el.searchResults.innerHTML = "";
-          el.searchStatus.textContent = state.searchNote || ("«" + query + "» bo'yicha hech kim topilmadi 🔍");
+          el.searchStatus.textContent = state.searchNote || ("«" + query + "» topilmadi 🔍");
           el.searchStatus.classList.remove("hidden");
           return;
         }
@@ -2225,7 +2350,7 @@
         openSheet(found);
 
         if (!hasLocation) {
-          toast("U hali joylashuvini ulashmagan — profilini ko'rib turibsiz 🗂");
+          toast("U hali joylashuvini ulashmagan — profili ochildi 🗂");
         }
         haptic("medium");
       }
@@ -2247,7 +2372,7 @@
       }
 
       // ---------------------------------------------------------------------
-      // Vibe (status) — modal, muddat tanlash va xarita bulutchasi
+      // Kayfiyat — modal, muddat tanlash va xarita bulutchasi
       // ---------------------------------------------------------------------
 
       function formatClock(value) {
@@ -2260,25 +2385,6 @@
         } catch (error) {
           return "";
         }
-      }
-
-      function formatRelative(value) {
-        var date = value instanceof Date ? value : new Date(value);
-        var minutes = Math.round((date.getTime() - Date.now()) / 60000);
-        if (!Number.isFinite(minutes)) {
-          return "";
-        }
-        if (minutes <= 0) {
-          return "hozir";
-        }
-        if (minutes < 60) {
-          return minutes + " daqiqadan keyin";
-        }
-        var hours = Math.round(minutes / 60);
-        if (hours < 24) {
-          return hours + " soatdan keyin";
-        }
-        return Math.round(hours / 24) + " kundan keyin";
       }
 
       function clockInput(date) {
@@ -2312,13 +2418,13 @@
           el.vibeCurrent.classList.toggle("hidden", !vibe);
           el.vibeCurrentText.textContent = vibe || "";
           el.vibeCurrentUntil.textContent = vibe && state.me && state.me.vibe_expires_at
-            ? "Tugaydi: " + formatClock(state.me.vibe_expires_at) + " · " +
-              formatRelative(state.me.vibe_expires_at)
+            ? formatClock(state.me.vibe_expires_at) + " gacha ko'rinadi"
             : "";
         }
-        if (state.map && state.selfMarker) {
-          state.selfMarker.setIcon(makeIcon(selfMarkerHtml()));
+        if (el.vibeClear) {
+          el.vibeClear.disabled = !vibe;
         }
+        paintSelfVibe();
       }
 
       function markQuickChip(text) {
@@ -2360,15 +2466,7 @@
           return { date: end };
         }
 
-        var minutes;
-        if (state.vibeDurationMode === "custom") {
-          var hours = parseInt(el.vibeHours.value || "0", 10);
-          var mins = parseInt(el.vibeMinutesInput.value || "0", 10);
-          minutes = (Number.isFinite(hours) ? hours : 0) * 60 +
-            (Number.isFinite(mins) ? mins : 0);
-        } else {
-          minutes = state.vibeMinutes;
-        }
+        var minutes = state.vibeMinutes;
 
         if (!minutes || minutes < 5) {
           return { error: "Kamida 5 daqiqa kiriting" };
@@ -2389,8 +2487,7 @@
           el.vibeSummary.className = "mt-3 rounded-xl bg-amber-500/10 px-3 py-2 text-center text-xs font-semibold text-amber-200 ring-1 ring-amber-300/20";
           return;
         }
-        el.vibeSummary.textContent = "⏳ Tugaydi: " + formatClock(result.date) +
-          " (" + formatRelative(result.date) + ")";
+        el.vibeSummary.textContent = formatClock(result.date) + " gacha ko'rinadi";
         el.vibeSummary.className = "mt-3 rounded-xl bg-emerald-500/10 px-3 py-2 text-center text-xs font-semibold text-emerald-200 ring-1 ring-emerald-400/20";
       }
 
@@ -2427,7 +2524,7 @@
         }
         var text = typeof quickText === "string" ? quickText : el.vibeText.value.trim();
         if (!text) {
-          toast("Avval vibe'ni tanlang yoki yozing ✍️", "error");
+          toast("Avval kayfiyatni tanlang yoki yozing ✍️", "error");
           haptic("error");
           return;
         }
@@ -2455,7 +2552,7 @@
           });
 
           if (!response.ok) {
-            toast(typeof data.detail === "string" ? data.detail : "Vibe'ni saqlab bo'lmadi 😕", "error");
+            toast(typeof data.detail === "string" ? data.detail : "Kayfiyatni saqlab bo'lmadi 😕", "error");
             haptic("error");
             return;
           }
@@ -2468,12 +2565,12 @@
           markQuickChip("");
           renderVibeState();
           closeVibeModal();
-          toast("✨ Vibe yoqildi: " + (data.vibe_text || text));
+          toast("✨ Kayfiyat: " + (data.vibe_text || text));
           haptic("success");
           refreshUsers();
         } catch (error) {
           console.error("update_vibe", error);
-          toast("Aloqa uzildi — vibe saqlanmadi 📡", "error");
+          toast("Aloqa uzildi — kayfiyat saqlanmadi 📡", "error");
         } finally {
           state.vibeBusy = false;
           el.vibeSave.disabled = false;
@@ -2499,7 +2596,7 @@
           });
 
           if (!response.ok) {
-            toast(typeof data.detail === "string" ? data.detail : "Vibe'ni o'chirib bo'lmadi", "error");
+            toast(typeof data.detail === "string" ? data.detail : "Kayfiyatni o'chirib bo'lmadi", "error");
             haptic("error");
             return;
           }
@@ -2509,7 +2606,7 @@
             state.me.vibe_expires_at = null;
           }
           renderVibeState();
-          toast("Vibe o'chirildi 👌");
+          toast("Kayfiyat o'chirildi 👌");
           haptic("success");
           refreshUsers();
         } catch (error) {
@@ -2517,7 +2614,7 @@
           toast("Aloqa uzildi — qayta urinib ko'ring 📡", "error");
         } finally {
           state.vibeBusy = false;
-          el.vibeClear.disabled = false;
+          el.vibeClear.disabled = !myActiveVibe();
         }
       }
 
@@ -2681,18 +2778,18 @@
       function renderRecap(data) {
         el.recapBody.innerHTML = [
           recapCardHtml("👥", "Do'stlar", data.friends_count || 0),
-          recapCardHtml("📣", "Qabul qilingan pinglar", data.pings_received || 0),
+          recapCardHtml("📣", "Kelgan chaqiriqlar", data.pings_received || 0),
           recapCardHtml("🔥", "Faol kunlar", data.active_days || 0),
-          recapCardHtml("✨", "Haftalik vibe", data.top_vibe_uses || 0)
+          recapCardHtml("✨", "Kayfiyatlar", data.top_vibe_uses || 0)
         ].join("");
 
         if (data.top_vibe) {
-          el.recapVibe.textContent = "Eng faol vibe: " + data.top_vibe + " · " +
+          el.recapVibe.textContent = "Eng ko'p kayfiyat: " + data.top_vibe + " · " +
             (data.top_vibe_uses || 0) + " marta";
         } else if (data.current_vibe) {
-          el.recapVibe.textContent = "Hozirgi vibe: " + data.current_vibe;
+          el.recapVibe.textContent = "Hozirgi kayfiyat: " + data.current_vibe;
         } else {
-          el.recapVibe.textContent = "Bu hafta vibe qo'yilmagan — birinchisini sinab ko'ring ✨";
+          el.recapVibe.textContent = "Bu hafta kayfiyat qo'yilmagan — sinab ko'ring ✨";
         }
 
         try {
@@ -2739,31 +2836,31 @@
       var ONBOARDING_SLIDES = [
         {
           emoji: "🗺",
-          title: "Do'stlaringiz qayerda — bir qarashda",
-          text: "GeniMap — oddiy xarita emas: unda siz va do'stlaringiz bor. Joylashuvingizni ulang va yaqinlaringizni real vaqtda ko'ring.",
+          title: "Do'stlaringiz qayerda?",
+          text: "GeniMap — siz va do'stlaringiz uchun jonli xarita.",
           points: [
-            "📍 Markeringiz doim xaritada ko'rinadi",
-            "🔄 Joylashuv har 30 soniyada yangilanadi",
-            "👆 Markerni bossangiz — profil va tugmalar"
+            "📍 Joylashuvingiz xaritada ko'rinadi",
+            "🔄 Har 30 soniyada yangilanadi",
+            "👆 Markerni bosing — profil ochiladi"
           ]
         },
         {
           emoji: "⚙️",
-          title: "Maxfiylik sizning qo'lingizda",
-          text: "Kim sizni ko'rishini o'zingiz tanlaysiz. Qoida ikkala tomonga ham amal qiladi — siz ko'rmasangiz, sizni ham ko'rmaydi.",
+          title: "Maxfiylik — o'z qo'lingizda",
+          text: "Kim sizni ko'rishini o'zingiz tanlaysiz. Qoida ikkala tomonga ham bir xil.",
           points: [
-            "🌍 Hammaga — barcha foydalanuvchilarga ochiq",
-            "🤝 Faqat do'stlarga — faqat tasdiqlangan do'stlar",
-            "🚫 Hech kimga — xaritadan butunlay yo'qolasiz"
+            "🌍 Hammaga — hamma ko'radi",
+            "🤝 Do'stlarga — faqat do'stlar",
+            "🚫 Hech kimga — xaritadan yo'qolasiz"
           ]
         },
         {
           emoji: "👥",
-          title: "Do'stlashing va chaqiring",
-          text: "Xaritadagi markerni bosing va «➕ Do'stlikka chorlash»ni tanlang. Do'stingiz tasdiqlasa, bir-biringizni aniq ko'rasiz.",
+          title: "Do'stlashing",
+          text: "Xaritadan odam tanlab, «➕ Do'stlikka chorlash»ni bosing. Tasdiqlansa, bir-biringizni ko'rasiz.",
           points: [
-            "🔔 Kelgan so'rovlar do'stlar bo'limida va tugmadagi nishonda",
-            "📣 «Qayerdasan?» tugmasi bilan do'stingizni chaqiring"
+            "🔔 So'rovlar — «Do'stlar» bo'limida",
+            "📣 «Qayerdasan?» bilan chaqiring"
           ]
         }
       ];
@@ -2964,12 +3061,6 @@
         });
         el.vibeText.addEventListener("input", function () {
           markQuickChip("");
-        });
-        el.vibeHours.addEventListener("input", function () {
-          setVibeMode("custom");
-        });
-        el.vibeMinutesInput.addEventListener("input", function () {
-          setVibeMode("custom");
         });
         el.vibeRangeStart.addEventListener("input", function () {
           setVibeMode("range");
