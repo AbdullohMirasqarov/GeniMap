@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import os
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from math import asin, cos, radians, sin, sqrt
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
@@ -18,18 +19,23 @@ from dotenv import load_dotenv
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    Date,
     DateTime,
     Float,
+    ForeignKey,
     Integer,
     String,
+    Text,
     UniqueConstraint,
     and_,
     create_engine,
     false,
+    func,
     inspect,
     or_,
     select,
     text,
+    true,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -135,6 +141,19 @@ class User(Base):
         default=VISIBILITY_ALL,
         server_default=VISIBILITY_ALL,
     )
+    # Moslashuvchan "vibe" (status) — muddati o'tsa API uni qaytarmaydi.
+    vibe_text: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    vibe_expires_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # Retention statistikasi (fon vazifalarsiz, faqat timestamp orqali).
+    ping_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    active_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    last_active_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
 
     def __repr__(self) -> str:  # pragma: no cover - faqat debug uchun
         return f"<User telegram_id={self.telegram_id} full_name={self.full_name!r}>"
@@ -169,6 +188,79 @@ class Friendship(Base):
         )
 
 
+class Ad(Base):
+    """Instagram Story uslubidagi reklama banneri."""
+
+    __tablename__ = "ads"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    image_file_id: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    image_url: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
+    cta_text: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="Batafsil", server_default="Batafsil"
+    )
+    cta_url: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    # Reklamani qo'shgan admin (Telegram ID va ism nusxasi). Ism snapshot
+    # sifatida saqlanadi — admin mini-app'da ro'yxatdan o'tmagan bo'lsa ham
+    # panelda kim qo'shganini ko'rsatish mumkin.
+    created_by: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    created_by_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+    def __repr__(self) -> str:  # pragma: no cover - faqat debug uchun
+        return f"<Ad id={self.id} title={self.title!r} active={self.is_active}>"
+
+
+class AdView(Base):
+    """Foydalanuvchi reklamani birinchi marta ko'rganini yozuvchi jadval."""
+
+    __tablename__ = "ad_views"
+    __table_args__ = (
+        UniqueConstraint("user_id", "ad_id", name="uq_ad_views_user_ad"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, index=True, nullable=False)
+    ad_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("ads.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+    def __repr__(self) -> str:  # pragma: no cover - faqat debug uchun
+        return f"<AdView user_id={self.user_id} ad_id={self.ad_id}>"
+
+
+class VibeLog(Base):
+    """Har bir vibe tanlovi — haftalik recap'da eng faol vibe'ni hisoblash uchun."""
+
+    __tablename__ = "vibe_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, index=True, nullable=False)
+    vibe_text: Mapped[str] = mapped_column(String(120), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+    def __repr__(self) -> str:  # pragma: no cover - faqat debug uchun
+        return f"<VibeLog user_id={self.user_id} vibe={self.vibe_text!r}>"
+
+
 def _ensure_users_visibility_column() -> None:
     """Eski bazadagi `users` jadvaliga `visibility` ustunini qo'shadi.
 
@@ -192,10 +284,73 @@ def _ensure_users_visibility_column() -> None:
         )
 
 
+def _ensure_user_feature_columns() -> None:
+    """Eski bazadagi `users` jadvaliga vibe/retention ustunlarini qo'shadi.
+
+    `create_all()` mavjud jadvalga ustun qo'shmaydi. To'liq sxema uchun
+    Alembic migratsiyasi ham mavjud; bu funksiya migratsiyasiz ishga
+    tushirishda ham ilova buzilmasligini ta'minlaydi.
+    """
+    inspector = inspect(engine)
+    if "users" not in inspector.get_table_names():
+        return
+
+    columns = {column["name"] for column in inspector.get_columns("users")}
+    timestamp_type = "TIMESTAMP" if IS_SQLITE else "TIMESTAMP WITH TIME ZONE"
+    statements = {
+        "vibe_text": "ALTER TABLE users ADD COLUMN vibe_text VARCHAR(120)",
+        "vibe_expires_at": (
+            f"ALTER TABLE users ADD COLUMN vibe_expires_at {timestamp_type}"
+        ),
+        "ping_count": (
+            "ALTER TABLE users ADD COLUMN ping_count INTEGER NOT NULL DEFAULT 0"
+        ),
+        "active_days": (
+            "ALTER TABLE users ADD COLUMN active_days INTEGER NOT NULL DEFAULT 0"
+        ),
+        "last_active_date": "ALTER TABLE users ADD COLUMN last_active_date DATE",
+    }
+
+    missing = [name for name in statements if name not in columns]
+    if not missing:
+        return
+
+    with engine.begin() as connection:
+        for name in missing:
+            connection.execute(text(statements[name]))
+
+
+def _ensure_ad_creator_columns() -> None:
+    """Eski bazadagi `ads` jadvaliga reklama muallifi ustunlarini qo'shadi.
+
+    `create_all()` mavjud jadvalga ustun qo'shmaydi. To'liq sxema uchun
+    Alembic migratsiyasi ham mavjud; bu funksiya migratsiyasiz ishga
+    tushirishda ham admin panel buzilmasligini ta'minlaydi.
+    """
+    inspector = inspect(engine)
+    if "ads" not in inspector.get_table_names():
+        return
+
+    columns = {column["name"] for column in inspector.get_columns("ads")}
+    statements = {
+        "created_by": "ALTER TABLE ads ADD COLUMN created_by BIGINT",
+        "created_by_name": "ALTER TABLE ads ADD COLUMN created_by_name VARCHAR(120)",
+    }
+    missing = [name for name in statements if name not in columns]
+    if not missing:
+        return
+
+    with engine.begin() as connection:
+        for name in missing:
+            connection.execute(text(statements[name]))
+
+
 def init_db() -> None:
     """Jadvallarni (agar mavjud bo'lmasa) yaratadi va sxemani yangilaydi."""
     Base.metadata.create_all(bind=engine)
     _ensure_users_visibility_column()
+    _ensure_user_feature_columns()
+    _ensure_ad_creator_columns()
 
 
 @contextmanager
@@ -467,6 +622,211 @@ def _may_view(viewer: User, target: User, friend_ids: set[int]) -> bool:
     if target.visibility == VISIBILITY_FRIENDS:
         return target.telegram_id in friend_ids
     return False
+
+
+def as_utc(value: Optional[datetime]) -> Optional[datetime]:
+    """Naive datetime'ni UTC deb hisoblab, vaqt mintaqasi bilan qaytaradi.
+
+    SQLite `DateTime(timezone=True)` ustunlarini naive datetime sifatida
+    qaytaradi, shuning uchun taqqoslashdan oldin normallashtirish kerak.
+    """
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def active_vibe_text(user: User) -> Optional[str]:
+    """Faqat muddati o'tmagan vibe matnini qaytaradi (aks holda None)."""
+    if not user.vibe_text or user.vibe_expires_at is None:
+        return None
+    expires_at = as_utc(user.vibe_expires_at)
+    if expires_at is None or expires_at <= utcnow():
+        return None
+    return user.vibe_text
+
+
+def set_user_vibe(
+    session: Session, user: User, text: str, expires_at: Optional[datetime]
+) -> User:
+    """Vibe'ni o'rnatadi yoki tozalaydi va tanlovni `vibe_logs`ga yozadi."""
+    cleaned = (text or "").strip()
+    if not cleaned or expires_at is None:
+        user.vibe_text = None
+        user.vibe_expires_at = None
+    else:
+        user.vibe_text = cleaned[:120]
+        user.vibe_expires_at = as_utc(expires_at)
+        session.add(VibeLog(user_id=user.telegram_id, vibe_text=user.vibe_text))
+
+    session.commit()
+    session.refresh(user)
+    return user
+
+
+def touch_user_activity(session: Session, user: User) -> User:
+    """Foydalanuvchi bugun faol bo'lganini belgilaydi (kuniga bir marta)."""
+    today = utcnow().date()
+    if user.last_active_date == today:
+        return user
+
+    user.last_active_date = today
+    user.active_days = int(user.active_days or 0) + 1
+    session.commit()
+    session.refresh(user)
+    return user
+
+
+def increment_ping_count(session: Session, user: User) -> User:
+    """Qabul qilingan pinglar sonini oshiradi."""
+    user.ping_count = int(user.ping_count or 0) + 1
+    session.commit()
+    session.refresh(user)
+    return user
+
+
+def haversine_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    """Ikki koordinata orasidagi masofani metrda hisoblaydi (Haversine)."""
+    earth_radius_m = 6_371_000.0
+    phi1 = radians(float(lat1))
+    phi2 = radians(float(lat2))
+    d_phi = phi2 - phi1
+    d_lambda = radians(float(lng2) - float(lng1))
+    a = sin(d_phi / 2) ** 2 + cos(phi1) * cos(phi2) * sin(d_lambda / 2) ** 2
+    return 2 * earth_radius_m * asin(sqrt(min(1.0, a)))
+
+
+def get_active_ads(session: Session) -> list[Ad]:
+    """Faol reklamalarni yangidan eskiga tartibda qaytaradi."""
+    return list(
+        session.scalars(
+            select(Ad)
+            .where(Ad.is_active.is_(True))
+            .order_by(Ad.created_at.desc(), Ad.id.desc())
+        ).all()
+    )
+
+
+def get_ad_by_id(session: Session, ad_id: int) -> Optional[Ad]:
+    """ID bo'yicha reklamani qaytaradi (topilmasa None)."""
+    return session.get(Ad, int(ad_id))
+
+
+def create_ad(
+    session: Session,
+    *,
+    title: str,
+    description: str,
+    image_file_id: Optional[str] = None,
+    image_url: Optional[str] = None,
+    cta_text: str = "Batafsil",
+    cta_url: Optional[str] = None,
+    is_active: bool = True,
+    created_by: Optional[int] = None,
+    created_by_name: Optional[str] = None,
+) -> Ad:
+    """Yangi reklama yozuvini bazaga qo'shadi.
+
+    `created_by`/`created_by_name` — reklamani qo'shgan adminning Telegram ID'si
+    va ismi (statistika kartasida kim qo'shganini ko'rsatish uchun).
+    """
+    ad = Ad(
+        title=title.strip()[:120],
+        description=(description or "").strip(),
+        image_file_id=(image_file_id or "").strip() or None,
+        image_url=(image_url or "").strip() or None,
+        cta_text=(cta_text or "Batafsil").strip()[:64] or "Batafsil",
+        cta_url=(cta_url or "").strip() or None,
+        is_active=bool(is_active),
+        created_by=int(created_by) if created_by is not None else None,
+        created_by_name=(created_by_name or "").strip()[:120] or None,
+    )
+    session.add(ad)
+    session.commit()
+    session.refresh(ad)
+    return ad
+
+
+def get_seen_ad_ids(session: Session, user_id: int) -> set[int]:
+    """Foydalanuvchi ko'rgan reklamalar ID'lari to'plami."""
+    rows = session.scalars(
+        select(AdView.ad_id).where(AdView.user_id == int(user_id))
+    ).all()
+    return {int(row) for row in rows}
+
+
+def mark_ad_view(session: Session, user_id: int, ad_id: int) -> bool:
+    """Reklama ko'rilganini yozadi. Qaytaradi: `True` — yangi yozuv qo'shildi."""
+    existing = session.scalar(
+        select(AdView).where(
+            AdView.user_id == int(user_id),
+            AdView.ad_id == int(ad_id),
+        )
+    )
+    if existing is not None:
+        return False
+
+    session.add(AdView(user_id=int(user_id), ad_id=int(ad_id)))
+    try:
+        session.commit()
+    except Exception:  # parallel so'rovlarda unique constraint
+        session.rollback()
+        return False
+    return True
+
+
+def list_ads_with_stats(session: Session) -> list[tuple[Ad, int]]:
+    """Barcha reklamalarni ko'rishlar soni bilan qaytaradi (admin panel uchun)."""
+    rows = session.execute(
+        select(Ad, func.count(AdView.id))
+        .outerjoin(AdView, AdView.ad_id == Ad.id)
+        .group_by(Ad.id)
+        .order_by(Ad.created_at.desc(), Ad.id.desc())
+    ).all()
+    return [(row[0], int(row[1] or 0)) for row in rows]
+
+
+def toggle_ad_active(session: Session, ad_id: int) -> Optional[Ad]:
+    """Reklamani faol/nofaol holatini almashtiradi."""
+    ad = get_ad_by_id(session, ad_id)
+    if ad is None:
+        return None
+    ad.is_active = not bool(ad.is_active)
+    session.commit()
+    session.refresh(ad)
+    return ad
+
+
+def delete_ad(session: Session, ad_id: int) -> bool:
+    """Reklamani va unga tegishli ko'rish yozuvlarini o'chiradi."""
+    ad = get_ad_by_id(session, ad_id)
+    if ad is None:
+        return False
+
+    session.query(AdView).filter(AdView.ad_id == ad.id).delete(synchronize_session=False)
+    session.delete(ad)
+    session.commit()
+    return True
+
+
+def top_vibe_since(
+    session: Session, user_id: int, since: datetime
+) -> Optional[tuple[str, int]]:
+    """Berilgan vaqtdan buyon eng ko'p tanlangan vibe va uning soni."""
+    row = session.execute(
+        select(VibeLog.vibe_text, func.count(VibeLog.id).label("uses"))
+        .where(
+            VibeLog.user_id == int(user_id),
+            VibeLog.created_at >= since,
+        )
+        .group_by(VibeLog.vibe_text)
+        .order_by(func.count(VibeLog.id).desc(), VibeLog.vibe_text.asc())
+        .limit(1)
+    ).first()
+    if row is None:
+        return None
+    return str(row[0]), int(row[1] or 0)
 
 
 def get_visible_users(session: Session, viewer: User) -> list[User]:

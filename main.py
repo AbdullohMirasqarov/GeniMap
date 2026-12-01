@@ -9,6 +9,7 @@ Endpointlar:
     POST /auth           — Telegram initData'ni HMAC-SHA256 bilan tekshirish
     POST /update_location— joriy foydalanuvchi lokatsiyasini yangilash
     GET  /get_users      — ko'rinish (visibility) qoidasi bo'yicha foydalanuvchilar
+    GET  /search_users   — xaritada ko'rinadigan odamlarni ism/username bo'yicha qidirish
     POST /ping_user      — boshqa foydalanuvchiga chaqiruv yuborish
     POST /add_friend     — do'stlik so'rovini yuborish
     GET  /get_requests   — kelgan (pending) do'stlik so'rovlari
@@ -31,30 +32,49 @@ import os
 import time
 import urllib.parse
 from contextlib import asynccontextmanager, suppress
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from io import BytesIO
+from mimetypes import guess_type
 from pathlib import Path
 from typing import Annotated, Any, Literal, Optional
 
+from aiogram.exceptions import TelegramAPIError
 from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from bot import BOT_TOKEN, WEBAPP_URL, bot, dp, send_friend_request, send_ping_message
 from database import (
     FRIENDSHIP_ACCEPTED,
+    FRIENDSHIP_PENDING,
+    Ad,
+    Friendship,
     User,
+    VISIBILITY_NONE,
     accept_friend_request,
+    active_vibe_text,
+    as_utc,
     create_friend_request,
     decline_friend_request,
+    get_active_ads,
+    get_ad_by_id,
     get_db,
     get_friend_ids,
     get_friends,
     get_incoming_requests,
+    get_seen_ad_ids,
     get_user_by_telegram_id,
     get_visible_users,
+    haversine_m,
+    increment_ping_count,
     init_db,
+    mark_ad_view,
+    set_user_vibe,
     set_user_visibility,
+    top_vibe_since,
+    touch_user_activity,
     update_user_location,
     upsert_user,
     utcnow,
@@ -205,11 +225,67 @@ def iso_utc(value: Optional[datetime]) -> Optional[str]:
     return value.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def serialize_user(user: User, *, is_friend: Optional[bool] = None) -> dict[str, Any]:
+NEARBY_DISTANCE_METRES = 500.0
+SEARCH_RESULT_LIMIT = 20
+
+
+def _search_pattern(text: str) -> str:
+    """Qidiruv matnini `ILIKE` uchun xavfsiz naqshga aylantiradi.
+
+    Foydalanuvchi kiritgan `%`, `_` va `\\` belgilari joker belgi sifatida
+    ishlamaydi — ular oddiy matn sifatida qidiriladi.
+    """
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def _friend_status_map(
+    db: Session, viewer_id: int, target_ids: list[int]
+) -> dict[int, str]:
+    """Joriy foydalanuvchi va nishonlar orasidagi do'stlik holatlarini qaytaradi."""
+    if not target_ids:
+        return {}
+
+    rows = db.scalars(
+        select(Friendship).where(
+            or_(
+                and_(
+                    Friendship.user_id_1 == int(viewer_id),
+                    Friendship.user_id_2.in_(target_ids),
+                ),
+                and_(
+                    Friendship.user_id_2 == int(viewer_id),
+                    Friendship.user_id_1.in_(target_ids),
+                ),
+            )
+        )
+    ).all()
+
+    statuses: dict[int, str] = {}
+    for row in rows:
+        other_id = row.user_id_2 if row.user_id_1 == int(viewer_id) else row.user_id_1
+        if row.status == FRIENDSHIP_ACCEPTED:
+            statuses[other_id] = "accepted"
+        elif row.user_id_1 == int(viewer_id):
+            statuses.setdefault(other_id, "pending_sent")
+        elif row.status == FRIENDSHIP_PENDING:
+            statuses.setdefault(other_id, "pending_received")
+    return statuses
+
+
+def serialize_user(
+    user: User,
+    *,
+    is_friend: Optional[bool] = None,
+    viewer: Optional[User] = None,
+) -> dict[str, Any]:
     """User modelini frontend uchun JSON lug'atga aylantiradi.
 
-    `is_friend` berilsa, javobga shu maydon ham qo'shiladi.
+    `is_friend` berilsa, javobga shu maydon ham qo'shiladi. `viewer` berilsa
+    va foydalanuvchi do'st bo'lsa — `is_nearby`/`distance_m` hisoblanadi.
+    Muddati o'tgan vibe hech qachon qaytarilmaydi.
     """
+    vibe_text = active_vibe_text(user)
     payload: dict[str, Any] = {
         "telegram_id": user.telegram_id,
         "full_name": user.full_name,
@@ -220,10 +296,47 @@ def serialize_user(user: User, *, is_friend: Optional[bool] = None) -> dict[str,
         "is_ghost": bool(user.is_ghost),
         "avatar_url": user.avatar_url,
         "visibility": user.visibility,
+        "vibe_text": vibe_text,
+        "vibe_expires_at": iso_utc(user.vibe_expires_at) if vibe_text else None,
+        "is_nearby": False,
+        "distance_m": None,
     }
     if is_friend is not None:
         payload["is_friend"] = bool(is_friend)
+
+    if (
+        viewer is not None
+        and is_friend
+        and viewer.lat is not None
+        and viewer.lng is not None
+        and user.lat is not None
+        and user.lng is not None
+        and viewer.telegram_id != user.telegram_id
+    ):
+        distance = haversine_m(viewer.lat, viewer.lng, user.lat, user.lng)
+        payload["distance_m"] = int(round(distance))
+        payload["is_nearby"] = distance <= NEARBY_DISTANCE_METRES
+
     return payload
+
+
+def serialize_ad(ad: Ad, seen_ids: set[int]) -> dict[str, Any]:
+    """Reklamani frontend uchun JSON lug'atga aylantiradi."""
+    image_path = None
+    if ad.image_file_id:
+        image_path = "/ad_image/" + urllib.parse.quote(ad.image_file_id, safe="")
+    return {
+        "id": ad.id,
+        "title": ad.title,
+        "description": ad.description,
+        "image_file_id": ad.image_file_id,
+        "image_url": ad.image_url,
+        "image_path": image_path,
+        "cta_text": ad.cta_text,
+        "cta_url": ad.cta_url,
+        "is_seen": ad.id in seen_ids,
+        "created_at": iso_utc(ad.created_at),
+    }
 
 
 def serialize_profile(user: User) -> dict[str, Any]:
@@ -334,6 +447,33 @@ class SettingsUpdate(BaseModel):
     visibility: Literal["all", "friends", "none"]
 
 
+class VibeUpdate(BaseModel):
+    """POST /update_vibe tanasi: matn va ISO-8601 tugash vaqti.
+
+    `text` bo'sh yuborilsa — vibe tozalanadi.
+    """
+
+    text: str = Field(default="", max_length=120)
+    expires_at: Optional[datetime] = None
+
+    @model_validator(mode="after")
+    def validate_expiry(self) -> "VibeUpdate":
+        """Matn bo'lsa tugash vaqti kelajakda va 7 kundan oshmagan bo'lsin."""
+        if not self.text.strip():
+            return self
+        if self.expires_at is None:
+            raise ValueError("expires_at majburiy — vibe qancha vaqtga qo'yilishini belgilang")
+
+        expires = as_utc(self.expires_at)
+        now = utcnow()
+        if expires is None or expires <= now:
+            raise ValueError("expires_at kelajakdagi vaqt bo'lishi kerak")
+        if expires > now + timedelta(days=7):
+            raise ValueError("expires_at 7 kundan uzoq bo'lishi mumkin emas")
+        self.expires_at = expires
+        return self
+
+
 async def _run_bot_polling() -> None:
     """Aiogram Long Polling'ni fon vazifasi sifatida yurgizadi."""
     try:
@@ -414,6 +554,8 @@ def auth(payload: AuthRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
         avatar_url=avatar_url,
     )
 
+    touch_user_activity(db, user)
+
     token, expires_at = create_session_token(telegram_id)
     logger.info("Avtorizatsiya: %s (@%s)", telegram_id, username or "username yo'q")
 
@@ -442,6 +584,7 @@ def update_location(
             "message": "Sharpa rejimi yoqilgan — lokatsiya saqlanmadi",
         }
 
+    touch_user_activity(db, user)
     return {
         "status": "ok",
         "lat": user.lat,
@@ -463,7 +606,11 @@ def get_users(
     friend_ids = get_friend_ids(db, user.telegram_id)
     visible_users = get_visible_users(db, user)
     users = [
-        serialize_user(item, is_friend=item.telegram_id in friend_ids)
+        serialize_user(
+            item,
+            is_friend=item.telegram_id in friend_ids,
+            viewer=user,
+        )
         for item in visible_users
     ]
     return {
@@ -472,6 +619,89 @@ def get_users(
         "visibility": user.visibility,
         "count": len(users),
         "users": users,
+    }
+
+
+@app.get("/search_users")
+def search_users(
+    user: Annotated[User, Depends(current_user)],
+    db: Session = Depends(get_db),
+    q: str = "",
+) -> dict[str, Any]:
+    """Xaritada ko'rinadigan odamlarni ism yoki @username bo'yicha qidiradi.
+
+    Faqat simmetriya qoidasi bo'yicha ko'rinadigan (ya'ni `get_visible_users`
+    qaytargan) va joriy foydalanuvchining o'zidan boshqa odamlar qaytadi.
+    `visibility='none'` bo'lsa — doim bo'sh ro'yxat. Qidiruv `ILIKE` bilan
+    `full_name` va `username` ustunlarida bajariladi.
+    """
+    query = (q or "").strip().lstrip("@").strip()
+
+    def empty(message: str) -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "query": query,
+            "server_time": iso_utc(utcnow()),
+            "visibility": user.visibility,
+            "count": 0,
+            "users": [],
+            "message": message,
+        }
+
+    if user.visibility == VISIBILITY_NONE:
+        return empty(
+            "«Hech kimga» rejimidasiz — qidiruv uchun maxfiylikni «Hammaga» "
+            "yoki «Faqat do'stlarga» qilib o'zgartiring."
+        )
+
+    if not query:
+        return empty("Ism yoki @username yozing — xaritadagi odamlarni topamiz.")
+
+    visible_ids = [
+        item.telegram_id
+        for item in get_visible_users(db, user)
+        if item.telegram_id != user.telegram_id
+    ]
+    if not visible_ids:
+        return empty("Hozircha xaritada qidirish mumkin bo'lgan odam yo'q.")
+
+    pattern = _search_pattern(query)
+    targets = db.scalars(
+        select(User)
+        .where(
+            User.telegram_id.in_(visible_ids),
+            User.telegram_id != user.telegram_id,
+            or_(
+                User.full_name.ilike(pattern, escape="\\"),
+                User.username.ilike(pattern, escape="\\"),
+            ),
+        )
+        .order_by(User.full_name.asc())
+        .limit(SEARCH_RESULT_LIMIT)
+    ).all()
+
+    friend_ids = get_friend_ids(db, user.telegram_id)
+    statuses = _friend_status_map(
+        db, user.telegram_id, [target.telegram_id for target in targets]
+    )
+
+    users: list[dict[str, Any]] = []
+    for target in targets:
+        is_friend = target.telegram_id in friend_ids
+        payload = serialize_user(target, is_friend=is_friend, viewer=user)
+        payload["friend_status"] = statuses.get(
+            target.telegram_id, "accepted" if is_friend else "none"
+        )
+        users.append(payload)
+
+    return {
+        "status": "ok",
+        "query": query,
+        "server_time": iso_utc(utcnow()),
+        "visibility": user.visibility,
+        "count": len(users),
+        "users": users,
+        "message": "" if users else f"«{query}» bo'yicha hech kim topilmadi.",
     }
 
 
@@ -502,6 +732,7 @@ async def ping_user(
             "message": "Xabar yetkazilmadi — foydalanuvchi botni bloklagan bo'lishi mumkin",
         }
 
+    increment_ping_count(db, target)
     return {"status": "ok", "delivered": True, "message": "Chaqiruv yuborildi"}
 
 
@@ -634,12 +865,123 @@ def read_friends(
 ) -> dict[str, Any]:
     """Joriy foydalanuvchining qabul qilingan do'stlari ro'yxatini qaytaradi."""
     friends = get_friends(db, user.telegram_id)
-    payload = [serialize_user(friend, is_friend=True) for friend in friends]
+    payload = [
+        serialize_user(friend, is_friend=True, viewer=user) for friend in friends
+    ]
     return {
         "status": "ok",
         "server_time": iso_utc(utcnow()),
         "count": len(payload),
         "friends": payload,
+    }
+
+
+@app.post("/update_vibe")
+def update_vibe(
+    payload: VibeUpdate,
+    user: Annotated[User, Depends(current_user)],
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Joriy foydalanuvchining vibe (status) matnini o'rnatadi yoki tozalaydi."""
+    text = payload.text.strip()
+    if not text:
+        set_user_vibe(db, user, "", None)
+        logger.info("Vibe tozalandi: %s", user.telegram_id)
+        return {
+            "status": "cleared",
+            "vibe_text": None,
+            "vibe_expires_at": None,
+            "message": "Vibe o'chirildi",
+        }
+
+    set_user_vibe(db, user, text, payload.expires_at)
+    logger.info("Vibe yangilandi: %s → %s", user.telegram_id, text[:40])
+    return {
+        "status": "ok",
+        "vibe_text": active_vibe_text(user),
+        "vibe_expires_at": iso_utc(user.vibe_expires_at),
+        "message": "Vibe yoqildi",
+    }
+
+
+@app.get("/ads")
+def read_ads(
+    user: Annotated[User, Depends(current_user)],
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Faol reklamalarni joriy foydalanuvchi uchun `is_seen` bilan qaytaradi."""
+    seen_ids = get_seen_ad_ids(db, user.telegram_id)
+    ads = [serialize_ad(ad, seen_ids) for ad in get_active_ads(db)]
+    return {
+        "status": "ok",
+        "server_time": iso_utc(utcnow()),
+        "count": len(ads),
+        "unseen_count": len([ad for ad in ads if not ad["is_seen"]]),
+        "ads": ads,
+    }
+
+
+@app.post("/ads/{ad_id}/view")
+def view_ad(
+    ad_id: int,
+    user: Annotated[User, Depends(current_user)],
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Reklama ochilganda ko'rish yozuvini qo'shadi (takrorlansa dublikat yo'q)."""
+    ad = get_ad_by_id(db, ad_id)
+    if ad is None:
+        raise HTTPException(status_code=404, detail="Reklama topilmadi")
+
+    created = mark_ad_view(db, user.telegram_id, ad.id)
+    return {"status": "ok", "ad_id": ad.id, "is_seen": True, "created": created}
+
+
+@app.get("/ad_image/{file_id}")
+async def ad_image(file_id: str) -> StreamingResponse:
+    """Telegram `file_id` bo'yicha rasmni bot API orqali stream qilib qaytaradi."""
+    try:
+        telegram_file = await bot.get_file(file_id)
+        buffer = await bot.download_file(telegram_file.file_path)
+    except TelegramAPIError as exc:
+        logger.warning("Reklama rasmi olinmadi (%s): %s", file_id, exc)
+        raise HTTPException(status_code=404, detail="Rasm topilmadi") from exc
+
+    if buffer is None:
+        raise HTTPException(status_code=404, detail="Rasm topilmadi")
+
+    buffer.seek(0)
+    media_type = guess_type(telegram_file.file_path or "")[0] or "image/jpeg"
+    return StreamingResponse(
+        buffer,
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+@app.get("/weekly_recap")
+def weekly_recap(
+    user: Annotated[User, Depends(current_user)],
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Haftalik xulosa: do'stlar, pinglar, faol kunlar va eng faol vibe."""
+    week_start = utcnow() - timedelta(days=7)
+    top = top_vibe_since(db, user.telegram_id, week_start)
+    friend_ids = get_friend_ids(db, user.telegram_id)
+    vibe_text = active_vibe_text(user)
+    now = utcnow()
+
+    return {
+        "status": "ok",
+        "generated_at": iso_utc(now),
+        "period_start": iso_utc(week_start),
+        "friends_count": len(friend_ids),
+        "pings_received": int(user.ping_count or 0),
+        "active_days": int(user.active_days or 0),
+        "top_vibe": top[0] if top else None,
+        "top_vibe_uses": top[1] if top else 0,
+        "current_vibe": vibe_text,
+        "current_vibe_expires_at": iso_utc(user.vibe_expires_at) if vibe_text else None,
+        "message": "Haftalik xulosangiz tayyor",
     }
 
 
