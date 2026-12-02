@@ -19,11 +19,20 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    # Ilova `init_db()` orqali ustunlarni allaqachon qo'shgan bo'lishi mumkin —
+    # shu holatda migratsiya xato bermasdan o'tishi kerak.
+    existing = {
+        column['name'] for column in sa.inspect(op.get_bind()).get_columns('ads')
+    }
     with op.batch_alter_table('ads', schema=None) as batch_op:
-        batch_op.add_column(sa.Column('created_by', sa.BigInteger(), nullable=True))
-        batch_op.add_column(
-            sa.Column('created_by_name', sa.String(length=120), nullable=True)
-        )
+        if 'created_by' not in existing:
+            batch_op.add_column(
+                sa.Column('created_by', sa.BigInteger(), nullable=True)
+            )
+        if 'created_by_name' not in existing:
+            batch_op.add_column(
+                sa.Column('created_by_name', sa.String(length=120), nullable=True)
+            )
 
 
 def downgrade() -> None:

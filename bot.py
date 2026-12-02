@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import logging
 import os
+import urllib.parse
 from pathlib import Path
+from typing import Optional
 
 from aiogram import Bot, Dispatcher, F, Router, html
 from dotenv import load_dotenv
@@ -30,14 +32,20 @@ from aiogram.types import (
 )
 
 from database import (
+    PIONEER_REFERRAL_THRESHOLD,
+    PIONEER_VIBE_HOURS,
     accept_friend_request,
+    apply_referral,
     are_friends,
     create_ad,
     delete_ad,
     get_user_by_telegram_id,
+    is_pioneer,
     list_ads_with_stats,
+    parse_referral_param,
     session_scope,
     toggle_ad_active,
+    upsert_user,
 )
 
 logger = logging.getLogger("genimap.bot")
@@ -117,24 +125,243 @@ def _webapp_keyboard() -> InlineKeyboardMarkup:
     )
 
 
+def _start_keyboard() -> InlineKeyboardMarkup:
+    """Asosiy klaviatura: xarita va «Do'stlarni taklif qilish» tugmasi."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Xaritani ochish 🗺",
+                    web_app=WebAppInfo(url=WEBAPP_URL),
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🎁 Do'stlarni taklif qilish",
+                    callback_data="invite",
+                )
+            ],
+        ]
+    )
+
+
+# Taklif qilish matni Mini App'dagi ulashish bilan bir xil bo'lishi kerak.
+SHARE_TEXT = (
+    "📍 Qayerdasan, nima kayfiyat? Men GeniMap'daman! Xaritada bir-birimizni "
+    "ko'rib, jonli kayfiyat (Vibe) ulashamiz. Kirishing bilan avtomatik do'st "
+    "bo'lamiz 👇"
+)
+
+_bot_username_cache: Optional[str] = None
+
+
+async def get_bot_username() -> str:
+    """Bot username'ini qaytaradi (env yoki Telegram API, natija keshlanadi)."""
+    global _bot_username_cache
+    if _bot_username_cache:
+        return _bot_username_cache
+
+    env_username = os.getenv("BOT_USERNAME", "").strip().lstrip("@")
+    if env_username:
+        _bot_username_cache = env_username
+        return _bot_username_cache
+
+    try:
+        me = await bot.get_me()
+    except TelegramAPIError as exc:
+        logger.warning("Bot username'ini olib bo'lmadi: %s", exc)
+        return ""
+
+    _bot_username_cache = (me.username or "").strip()
+    return _bot_username_cache
+
+
+async def build_invite_link(telegram_id: int) -> str:
+    """Foydalanuvchining shaxsiy referal havolasini yig'adi."""
+    username = await get_bot_username()
+    if not username:
+        return ""
+    return f"https://t.me/{username}?start=inv_{int(telegram_id)}"
+
+
+def build_share_url(invite_link: str) -> str:
+    """Telegram'ning kontaktlarga ulashish oynasini ochuvchi havola."""
+    return (
+        "https://t.me/share/url?url="
+        + urllib.parse.quote(invite_link, safe="")
+        + "&text="
+        + urllib.parse.quote(SHARE_TEXT, safe="")
+    )
+
+
+async def build_invite_view(telegram_id: int) -> tuple[str, InlineKeyboardMarkup]:
+    """Taklif ekrani matni va klaviaturasini yig'adi."""
+    link = await build_invite_link(telegram_id)
+    with session_scope() as session:
+        user = get_user_by_telegram_id(session, int(telegram_id))
+        count = int(user.referral_count or 0) if user else 0
+        pioneer = is_pioneer(user) if user else False
+
+    filled = min(count, PIONEER_REFERRAL_THRESHOLD)
+    progress = "▰" * filled + "▱" * (PIONEER_REFERRAL_THRESHOLD - filled)
+    lines = [
+        "🎁 <b>Do'stlarni taklif qilish</b>",
+        "",
+        "Shaxsiy havolangiz:",
+        f"<code>{html.quote(link) if link else 'Havola tayyorlanmoqda…'}</code>",
+        "",
+        f"👥 Taklif qilingan do'stlar: <b>{count} ta</b>",
+        f"{progress}  {filled} / {PIONEER_REFERRAL_THRESHOLD}",
+    ]
+    if pioneer:
+        lines += [
+            "",
+            "⚡ <b>Pioneer</b> maqomi faol — xaritada nishon va "
+            f"{PIONEER_VIBE_HOURS} soatlik Vibe ochiq!",
+        ]
+    else:
+        left = max(PIONEER_REFERRAL_THRESHOLD - count, 0)
+        lines += [
+            "",
+            f"Yana <b>{left} ta</b> do'st taklif qilsangiz ⚡ <b>Pioneer</b> bo'lasiz: "
+            f"profil nishoni va {PIONEER_VIBE_HOURS} soatlik Vibe ochiladi.",
+        ]
+
+    buttons: list[list[InlineKeyboardButton]] = []
+    if link:
+        buttons.append(
+            [
+                InlineKeyboardButton(
+                    text="📤 Do'stga yuborish",
+                    url=build_share_url(link),
+                )
+            ]
+        )
+    buttons.append(
+        [
+            InlineKeyboardButton(
+                text="Xaritani ochish 🗺",
+                web_app=WebAppInfo(url=WEBAPP_URL),
+            )
+        ]
+    )
+    return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+async def notify_referrer(referrer_tg_id: int, invited_name: str) -> None:
+    """Taklif qiluvchiga «do'stingiz qo'shildi» xabarini yuboradi."""
+    with session_scope() as session:
+        referrer = get_user_by_telegram_id(session, int(referrer_tg_id))
+        count = int(referrer.referral_count or 0) if referrer else 0
+
+    text = (
+        f"🎉 Do'stingiz <b>{html.quote(invited_name)}</b> sizning havolangiz orqali "
+        "GeniMap'ga qo'shildi!\n\n"
+        f"👥 Takliflar soni: <b>{count} ta</b>"
+    )
+    if count >= PIONEER_REFERRAL_THRESHOLD:
+        text += (
+            "\n\n⚡ Siz endi <b>Pioneer</b>siz — xaritada nishon va "
+            f"{PIONEER_VIBE_HOURS} soatlik Vibe ochildi!"
+        )
+    else:
+        left = PIONEER_REFERRAL_THRESHOLD - count
+        text += (
+            f"\n\nYana <b>{left} ta</b> taklif — ⚡ Pioneer maqomi va "
+            f"{PIONEER_VIBE_HOURS} soatlik Vibe."
+        )
+
+    try:
+        await bot.send_message(
+            chat_id=int(referrer_tg_id),
+            text=text,
+            reply_markup=_start_keyboard(),
+            disable_web_page_preview=True,
+        )
+    except TelegramAPIError as exc:
+        logger.warning("Referal xabari yuborilmadi (chat_id=%s): %s", referrer_tg_id, exc)
+
+
 @router.message(CommandStart())
 async def cmd_start(message: Message) -> None:
-    """/start — chiroyli xush kelibsiz xabari va Mini App tugmasi."""
+    """/start — xush kelibsiz xabari va Mini App tugmasi.
+
+    `/start inv_<referrer_id>` orqali kelganda referal saqlanadi va taklif
+    qiluvchiga bot orqali xabar yuboriladi.
+    """
     if message.from_user is None:
         return
 
-    name = html.quote(message.from_user.full_name)
+    tg_user = message.from_user
+    start_param = ""
+    if message.text:
+        parts = message.text.split(maxsplit=1)
+        if len(parts) > 1:
+            start_param = parts[1].strip()
+
+    referrer_tg_id: Optional[int] = None
+    with session_scope() as session:
+        user = upsert_user(
+            session,
+            telegram_id=int(tg_user.id),
+            full_name=(tg_user.full_name or "GeniMap foydalanuvchisi")[:255],
+            username=((tg_user.username or "").strip().lstrip("@")[:64] or None),
+        )
+        referrer = apply_referral(session, user, parse_referral_param(start_param))
+        if referrer is not None:
+            referrer_tg_id = int(referrer.telegram_id)
+
+    if referrer_tg_id is not None:
+        await notify_referrer(referrer_tg_id, tg_user.full_name or "Do'stingiz")
+
+    name = html.quote(tg_user.full_name)
     text = (
         f"👋 Salom, <b>{name}</b>! GeniMap'ga xush kelibsiz 🗺\n\n"
         "Bu yerda siz do'stlaringiz qayerdaligini real vaqtda ko'rishingiz mumkin. "
-        "Xaritani oching va o'z joylashuvingizni ulashing!"
+        "Xaritani oching va o'z joylashuvingizni ulashing!\n\n"
+        "🎁 Do'stlaringizni taklif qiling — 3 ta do'st uchun ⚡ Pioneer maqomi va "
+        f"{PIONEER_VIBE_HOURS} soatlik Vibe ochiladi."
     )
 
     await message.answer(
         text,
-        reply_markup=_webapp_keyboard(),
+        reply_markup=_start_keyboard(),
         disable_web_page_preview=True,
     )
+
+
+@router.message(Command("invite"))
+async def cmd_invite(message: Message) -> None:
+    """/invite — shaxsiy referal havolasi va ulashish tugmasi."""
+    if message.from_user is None:
+        return
+
+    text, keyboard = await build_invite_view(message.from_user.id)
+    await message.answer(
+        text,
+        reply_markup=keyboard,
+        disable_web_page_preview=True,
+    )
+
+
+@router.callback_query(F.data == "invite")
+async def invite_button(callback: CallbackQuery) -> None:
+    """«🎁 Do'stlarni taklif qilish» inline tugmasi."""
+    if callback.from_user is None:
+        await callback.answer()
+        return
+
+    text, keyboard = await build_invite_view(callback.from_user.id)
+    await callback.answer()
+    if isinstance(callback.message, Message):
+        try:
+            await callback.message.answer(
+                text,
+                reply_markup=keyboard,
+                disable_web_page_preview=True,
+            )
+        except TelegramAPIError as exc:
+            logger.info("Taklif xabarini yuborib bo'lmadi: %s", exc)
 
 
 async def send_ping_message(target_tg_id: int, sender_name: str, web_app_url: str) -> bool:

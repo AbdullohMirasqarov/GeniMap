@@ -45,16 +45,29 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
-from bot import BOT_TOKEN, WEBAPP_URL, bot, dp, send_friend_request, send_ping_message
+from bot import (
+    BOT_TOKEN,
+    SHARE_TEXT,
+    WEBAPP_URL,
+    bot,
+    build_invite_link,
+    build_share_url,
+    dp,
+    send_friend_request,
+    send_ping_message,
+)
 from database import (
     FRIENDSHIP_ACCEPTED,
     FRIENDSHIP_PENDING,
+    PIONEER_REFERRAL_THRESHOLD,
+    PIONEER_VIBE_HOURS,
     Ad,
     Friendship,
     User,
     VISIBILITY_NONE,
     accept_friend_request,
     active_vibe_text,
+    apply_referral,
     as_utc,
     create_friend_request,
     decline_friend_request,
@@ -70,7 +83,9 @@ from database import (
     haversine_m,
     increment_ping_count,
     init_db,
+    is_pioneer,
     mark_ad_view,
+    parse_referral_param,
     set_user_vibe,
     set_user_visibility,
     top_vibe_since,
@@ -298,6 +313,8 @@ def serialize_user(
         "visibility": user.visibility,
         "vibe_text": vibe_text,
         "vibe_expires_at": iso_utc(user.vibe_expires_at) if vibe_text else None,
+        "referral_count": int(user.referral_count or 0),
+        "is_pioneer": is_pioneer(user),
         "is_nearby": False,
         "distance_m": None,
     }
@@ -375,17 +392,24 @@ def current_user(
 
 
 class AuthRequest(BaseModel):
-    """POST /auth tanasi: initData (yoki init_data) maydoni."""
+    """POST /auth tanasi: initData va ixtiyoriy `start_param` (masalan `inv_123`)."""
 
     init_data: str = Field(min_length=1, max_length=8192)
+    start_param: Optional[str] = Field(default=None, max_length=64)
 
     @model_validator(mode="before")
     @classmethod
     def accept_camel_case(cls, data: Any) -> Any:
-        """Kelayotgan JSON'da `initData` bo'lsa, uni `init_data` ga ko'chiradi."""
-        if isinstance(data, dict) and "init_data" not in data and "initData" in data:
-            return {**data, "init_data": data["initData"]}
-        return data
+        """`initData`/`startParam` kelsa, ularni snake_case maydonlariga ko'chiradi."""
+        if not isinstance(data, dict):
+            return data
+
+        normalized = data
+        if "init_data" not in normalized and "initData" in normalized:
+            normalized = {**normalized, "init_data": normalized["initData"]}
+        if "start_param" not in normalized and "startParam" in normalized:
+            normalized = {**normalized, "start_param": normalized["startParam"]}
+        return normalized
 
 
 class LocationUpdate(BaseModel):
@@ -555,6 +579,16 @@ def auth(payload: AuthRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
     )
 
     touch_user_activity(db, user)
+
+    # Mini App `inv_<id>` start_param bilan ochilgan bo'lsa, referalni qo'llaymiz.
+    referrer = apply_referral(db, user, parse_referral_param(payload.start_param))
+    if referrer is not None:
+        logger.info(
+            "Referal qo'llanildi: %s ← %s (jami %s ta)",
+            referrer.telegram_id,
+            user.telegram_id,
+            referrer.referral_count,
+        )
 
     token, expires_at = create_session_token(telegram_id)
     logger.info("Avtorizatsiya: %s (@%s)", telegram_id, username or "username yo'q")
@@ -894,6 +928,17 @@ def update_vibe(
             "message": "Vibe o'chirildi",
         }
 
+    # ⚡ Pioneer uchun uzoq muddat bonus, qolganlar uchun 24 soat.
+    max_hours = PIONEER_VIBE_HOURS if is_pioneer(user) else 24
+    if payload.expires_at is not None and payload.expires_at > utcnow() + timedelta(hours=max_hours):
+        detail = f"Vibe muddati {max_hours} soatdan oshmasin"
+        if not is_pioneer(user):
+            detail += (
+                f" — {PIONEER_REFERRAL_THRESHOLD} ta do'st taklif qilib "
+                "⚡ Pioneer bo'lsangiz, 48 soatlik variant ochiladi"
+            )
+        raise HTTPException(status_code=400, detail=detail)
+
     set_user_vibe(db, user, text, payload.expires_at)
     logger.info("Vibe yangilandi: %s → %s", user.telegram_id, text[:40])
     return {
@@ -956,6 +1001,40 @@ async def ad_image(file_id: str) -> StreamingResponse:
         media_type=media_type,
         headers={"Cache-Control": "public, max-age=86400"},
     )
+
+
+@app.get("/referral_info")
+async def referral_info(
+    user: Annotated[User, Depends(current_user)],
+) -> dict[str, Any]:
+    """Joriy foydalanuvchining referal havolasi, soni va bonus holati.
+
+    Mini App `invite_link`/`share_url` orqali Telegram'da ulashadi.
+    """
+    count = int(user.referral_count or 0)
+    pioneer = is_pioneer(user)
+    invite_link = await build_invite_link(user.telegram_id)
+    friends_needed = max(PIONEER_REFERRAL_THRESHOLD - count, 0)
+
+    return {
+        "status": "ok",
+        "telegram_id": user.telegram_id,
+        "referral_count": count,
+        "pioneer_threshold": PIONEER_REFERRAL_THRESHOLD,
+        "friends_needed": friends_needed,
+        "is_pioneer": pioneer,
+        "bonus_vibe_hours": PIONEER_VIBE_HOURS if pioneer else 24,
+        "pioneer_vibe_hours": PIONEER_VIBE_HOURS,
+        "invite_link": invite_link,
+        "share_url": build_share_url(invite_link) if invite_link else "",
+        "share_text": SHARE_TEXT,
+        "message": (
+            f"⚡ Pioneer maqomi faol — {PIONEER_VIBE_HOURS} soatlik Vibe ochiq!"
+            if pioneer
+            else f"Yana {friends_needed} ta do'st — ⚡ Pioneer va "
+            f"{PIONEER_VIBE_HOURS} soatlik Vibe."
+        ),
+    }
 
 
 @app.get("/weekly_recap")

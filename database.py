@@ -54,6 +54,11 @@ VISIBILITY_VALUES = (VISIBILITY_ALL, VISIBILITY_FRIENDS, VISIBILITY_NONE)
 FRIENDSHIP_PENDING = "pending"
 FRIENDSHIP_ACCEPTED = "accepted"
 
+# Referal (do'stlarni taklif qilish) sozlamalari.
+REFERRAL_PREFIX = "inv_"
+PIONEER_REFERRAL_THRESHOLD = 3
+PIONEER_VIBE_HOURS = 48
+
 
 def normalize_database_url(raw_url: str) -> str:
     """Supabase bergan havolani SQLAlchemy uchun tayyorlaydi.
@@ -154,6 +159,11 @@ class User(Base):
         Integer, nullable=False, default=0, server_default="0"
     )
     last_active_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    # Referal: kim taklif qilgani (`telegram_id`) va taklif qilinganlar soni.
+    referred_by: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    referral_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
 
     def __repr__(self) -> str:  # pragma: no cover - faqat debug uchun
         return f"<User telegram_id={self.telegram_id} full_name={self.full_name!r}>"
@@ -345,11 +355,42 @@ def _ensure_ad_creator_columns() -> None:
             connection.execute(text(statements[name]))
 
 
+def _ensure_referral_columns() -> None:
+    """Eski bazadagi `users` jadvaliga referal ustunlarini qo'shadi.
+
+    `create_all()` mavjud jadvalga ustun qo'shmaydi. PostgreSQL uchun
+    `ADD COLUMN IF NOT EXISTS`, SQLite uchun (u bu sintaksisni bilmaydi)
+    avvalgi ustunlar tekshiruvi va oddiy `ADD COLUMN` ishlatiladi.
+    """
+    inspector = inspect(engine)
+    if "users" not in inspector.get_table_names():
+        return
+
+    columns = {column["name"] for column in inspector.get_columns("users")}
+    statements = {
+        "referred_by": "ALTER TABLE users ADD COLUMN referred_by BIGINT",
+        "referral_count": (
+            "ALTER TABLE users ADD COLUMN referral_count INTEGER NOT NULL DEFAULT 0"
+        ),
+    }
+    missing = [name for name in statements if name not in columns]
+    if not missing:
+        return
+
+    with engine.begin() as connection:
+        for name in missing:
+            statement = statements[name]
+            if not IS_SQLITE:
+                statement = statement.replace("ADD COLUMN", "ADD COLUMN IF NOT EXISTS", 1)
+            connection.execute(text(statement))
+
+
 def init_db() -> None:
     """Jadvallarni (agar mavjud bo'lmasa) yaratadi va sxemani yangilaydi."""
     Base.metadata.create_all(bind=engine)
     _ensure_users_visibility_column()
     _ensure_user_feature_columns()
+    _ensure_referral_columns()
     _ensure_ad_creator_columns()
 
 
@@ -695,6 +736,70 @@ def haversine_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     d_lambda = radians(float(lng2) - float(lng1))
     a = sin(d_phi / 2) ** 2 + cos(phi1) * cos(phi2) * sin(d_lambda / 2) ** 2
     return 2 * earth_radius_m * asin(sqrt(min(1.0, a)))
+
+
+def is_pioneer(user: User) -> bool:
+    """Foydalanuvchi ⚡ Pioneer maqomiga ega ekanini tekshiradi."""
+    return int(user.referral_count or 0) >= PIONEER_REFERRAL_THRESHOLD
+
+
+def parse_referral_param(start_param: Optional[str]) -> Optional[int]:
+    """`inv_<telegram_id>` satridan taklif qiluvchining ID'sini ajratadi."""
+    raw = (start_param or "").strip()
+    if not raw.startswith(REFERRAL_PREFIX):
+        return None
+    try:
+        referrer_id = int(raw[len(REFERRAL_PREFIX) :])
+    except (TypeError, ValueError):
+        return None
+    return referrer_id if referrer_id > 0 else None
+
+
+def apply_referral(
+    session: Session, user: User, referrer_id: Optional[int]
+) -> Optional[User]:
+    """Referalni bir marta qo'llaydi va taklif qiluvchini qaytaradi.
+
+    Qoidalar:
+    - o'zini taklif qilish taqiqlanadi;
+    - `referred_by` allaqachon to'ldirilgan bo'lsa, qayta hisoblanmaydi;
+    - taklif qiluvchi bazada bo'lishi shart;
+    - taklif qiluvchining `referral_count` qiymati bittaga oshadi;
+    - ikkalasi darhol ko'rinishi uchun avtomatik `accepted` do'stlik yaratiladi
+      (mavjud `pending` so'rov ham qabul qilingan holatga o'tadi).
+
+    Qaytaradi: taklif qiluvchi `User` yoki referal qo'llanmagan bo'lsa `None`.
+    """
+    if referrer_id is None:
+        return None
+
+    referrer_id = int(referrer_id)
+    if referrer_id == int(user.telegram_id) or user.referred_by is not None:
+        return None
+
+    referrer = get_user_by_telegram_id(session, referrer_id)
+    if referrer is None:
+        return None
+
+    user.referred_by = referrer_id
+    referrer.referral_count = int(referrer.referral_count or 0) + 1
+
+    friendship = get_friendship(session, referrer.telegram_id, user.telegram_id)
+    if friendship is None:
+        session.add(
+            Friendship(
+                user_id_1=int(referrer.telegram_id),
+                user_id_2=int(user.telegram_id),
+                status=FRIENDSHIP_ACCEPTED,
+            )
+        )
+    elif friendship.status != FRIENDSHIP_ACCEPTED:
+        friendship.status = FRIENDSHIP_ACCEPTED
+
+    session.commit()
+    session.refresh(user)
+    session.refresh(referrer)
+    return referrer
 
 
 def get_active_ads(session: Session) -> list[Ad]:
