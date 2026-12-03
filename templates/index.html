@@ -82,6 +82,14 @@
       filter: brightness(0.72) contrast(0.95) saturate(0.85);
     }
 
+    /* CARTO `voyager` zaxirasi yorug' palitrada keladi. Filtr faqat tile
+       rasmlariga (`.leaflet-tile`) qo'llanadi — marker, avatar va boshqa
+       overlay'lar tegilmaydi. Inversiya nomlarni qorong'i fonda och rangda
+       qoldiradi, ya'ni tuman/ko'cha yozuvlari o'qiladi. */
+    .leaflet-tile.tile-invert-dark {
+      filter: invert(0.94) hue-rotate(180deg) brightness(0.92) contrast(1.05) saturate(0.8);
+    }
+
     .gm-icon {
       background: transparent;
       border: none;
@@ -1395,6 +1403,52 @@
         el.fatalOverlay.classList.add("flex");
       }
 
+      // Tile sozlamalari serverdan (`/map_config`) olinadi; CARTO kaliti
+      // frontend kodida saqlanmaydi. Sukut bo'yicha — OpenStreetMap.
+      var mapTiles = {
+        provider: "osm",
+        tileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        fallbackUrl: "",
+        fallbackFilter: "",
+        retina: false,
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> hissadorlari'
+      };
+
+      async function loadMapConfig() {
+        var controller = new AbortController();
+        var timer = window.setTimeout(function () {
+          controller.abort();
+        }, 3500);
+        try {
+          var response = await fetch("/map_config", {
+            signal: controller.signal,
+            cache: "no-store"
+          });
+          if (!response.ok) {
+            return;
+          }
+          var data = await response.json();
+          if (!data || typeof data.tile_url !== "string" || !data.tile_url) {
+            return;
+          }
+          mapTiles = {
+            provider: data.provider === "carto" ? "carto" : "osm",
+            tileUrl: data.tile_url,
+            fallbackUrl: typeof data.fallback_tile_url === "string" ? data.fallback_tile_url : "",
+            fallbackFilter: data.fallback_filter === "invert" ? "invert" : "",
+            retina: data.retina === true,
+            maxZoom: typeof data.max_zoom === "number" ? data.max_zoom : 20,
+            attribution: typeof data.attribution === "string" && data.attribution ? data.attribution : mapTiles.attribution
+          };
+        } catch (error) {
+          // Konfiguratsiya olinmasa xarita OSM bilan ochiladi.
+          console.warn("map config", error);
+        } finally {
+          window.clearTimeout(timer);
+        }
+      }
+
       function initMap() {
         if (state.map) {
           return;
@@ -1404,33 +1458,60 @@
           attributionControl: true
         }).setView([41.311081, 69.240562], 12);
 
-        // Tungi glassmorphism uslubi: `dark_all` — tuman, ko'cha va joy nomlari
-        // (label'lar) bilan. `dark_nolabels` ishlatilmaydi, chunki nomlar kerak.
-        var tiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png', {
-          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>',
-          subdomains: 'abcd',
-          maxZoom: 20,
-          detectRetina: true
-        });
+        // Tungi glassmorphism uslubi: `dark_all` — tuman, ko'cha va joy
+        // nomlari (label'lar) bilan. Qatlamlar zanjiri: asosiy CARTO uslubi →
+        // kalitda cheklangan bo'lsa `voyager` (faqat tile'larga filtr) → OSM.
+        var tileChain = [];
+        if (mapTiles.provider === "carto") {
+          tileChain.push({ url: mapTiles.tileUrl, className: "" });
+          if (mapTiles.fallbackUrl) {
+            tileChain.push({
+              url: mapTiles.fallbackUrl,
+              className: mapTiles.fallbackFilter === "invert" ? "tile-invert-dark" : ""
+            });
+          }
+          // Oxirgi chora: CARTO umuman ishlamasa OSM standart tile'lari.
+          tileChain.push({
+            url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+            className: "tile-fallback",
+            retina: false,
+            maxZoom: 19,
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> hissadorlari'
+          });
+        } else {
+          tileChain.push({ url: mapTiles.tileUrl, className: "tile-fallback" });
+        }
 
-        // Tile'lar ketma-ket yiqilsa (provayder bloklangan/offline) — xavfsiz
-        // zaxira qatlam, u ham tuman va ko'cha nomlarini ko'rsatadi.
-        var tileErrors = 0;
-        var fallbackUsed = false;
-        tiles.on("tileerror", function () {
-          tileErrors += 1;
-          if (fallbackUsed || tileErrors < 6) {
+        var chainIndex = -1;
+
+        function activateTiles(index) {
+          if (index >= tileChain.length) {
             return;
           }
-          fallbackUsed = true;
-          map.removeLayer(tiles);
-          L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-            maxZoom: 19,
-            className: "tile-fallback",
-            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> hissadorlari'
-          }).addTo(map);
-        });
-        tiles.addTo(map);
+          chainIndex = index;
+          var entry = tileChain[index];
+          var layer = L.tileLayer(entry.url, {
+            attribution: entry.attribution || mapTiles.attribution,
+            subdomains: "abcd",
+            maxZoom: entry.maxZoom || mapTiles.maxZoom,
+            detectRetina: entry.retina === false ? false : mapTiles.retina,
+            className: entry.className || ""
+          });
+          var tileErrors = 0;
+          layer.on("tileerror", function () {
+            tileErrors += 1;
+            // Bir-ikki tasodifiy xatoni kutamiz; ketma-ket yiqilsa — keyingi
+            // qatlamga o'tamiz ("API KEY REQUIRED" tile'lari ko'rinmaydi).
+            if (tileErrors < 6 || chainIndex >= tileChain.length - 1) {
+              return;
+            }
+            layer.off("tileerror");
+            map.removeLayer(layer);
+            activateTiles(chainIndex + 1);
+          });
+          layer.addTo(map);
+        }
+        activateTiles(0);
 
         L.control.zoom({ position: "bottomleft" }).addTo(map);
 
@@ -4748,6 +4829,7 @@
         // Birinchi kirishda rozilik olinmaguncha xarita va lokatsiya ishga tushmaydi.
         await waitForPrivacyConsent();
 
+        await loadMapConfig();
         initMap();
 
         if (tg) {

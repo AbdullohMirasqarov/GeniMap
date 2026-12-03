@@ -122,6 +122,32 @@ INDEX_FILE = BASE_DIR / "templates" / "index.html"
 SESSION_TTL_SECONDS = int(os.getenv("GENIMAP_SESSION_TTL", str(60 * 60 * 24 * 7)))
 INIT_DATA_MAX_AGE_SECONDS = int(os.getenv("GENIMAP_INITDATA_MAX_AGE", str(60 * 60 * 24)))
 
+# Xarita tile qatlami. CARTO kaliti faqat environment'dan o'qiladi (kodda
+# saqlanmaydi) va frontendga `/map_config` orqali tayyor tile URL sifatida
+# uzatiladi. Kalit bo'lmasa — to'g'ridan-to'g'ri OpenStreetMap.
+CARTO_API_KEY = os.getenv("CARTO_API_KEY", "").strip()
+OSM_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+OSM_ATTRIBUTION = (
+    '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" '
+    'rel="noopener">OpenStreetMap</a> hissadorlari'
+)
+CARTO_ATTRIBUTION = (
+    '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" '
+    'rel="noopener">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" '
+    'target="_blank" rel="noopener">CARTO</a>'
+)
+
+
+def carto_tile_url(style: str) -> str:
+    """CARTO raster tile shabloni; kalit berilgan bo'lsa `?key=` qo'shiladi."""
+    url = (
+        "https://{s}.basemaps.cartocdn.com/rastertiles/"
+        f"{style}/{{z}}/{{x}}/{{y}}{{r}}.png"
+    )
+    if CARTO_API_KEY:
+        url += "?" + urllib.parse.urlencode({"key": CARTO_API_KEY})
+    return url
+
 # Sessiya tokenlari bot tokenidan hosil qilingan maxfiy kalit bilan imzolanadi.
 _SESSION_SECRET = hmac.new(
     b"GeniMap session signing key v1",
@@ -619,6 +645,36 @@ async def index() -> FileResponse:
         media_type="text/html; charset=utf-8",
         headers={"Cache-Control": "no-store"},
     )
+
+
+@app.get("/map_config", include_in_schema=False)
+def map_config() -> JSONResponse:
+    """Mini App xaritasiga tile konfiguratsiyasini beradi.
+
+    Kalit environment'da bo'lmasa yoki keyinroq bekor qilinsa, frontend
+    OSM standart tile'lariga o'tadi.
+    """
+    if CARTO_API_KEY:
+        payload = {
+            "provider": "carto",
+            "tile_url": carto_tile_url("dark_all"),
+            "fallback_tile_url": carto_tile_url("voyager"),
+            "fallback_filter": "invert",
+            "retina": True,
+            "max_zoom": 20,
+            "attribution": CARTO_ATTRIBUTION,
+        }
+    else:
+        payload = {
+            "provider": "osm",
+            "tile_url": OSM_TILE_URL,
+            "fallback_tile_url": "",
+            "fallback_filter": "",
+            "retina": False,
+            "max_zoom": 19,
+            "attribution": OSM_ATTRIBUTION,
+        }
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/auth")
