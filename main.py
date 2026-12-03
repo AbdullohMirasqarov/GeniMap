@@ -713,14 +713,18 @@ def get_users(
     """
     friend_ids = get_friend_ids(db, user.telegram_id)
     visible_users = get_visible_users(db, user)
-    users = [
-        serialize_user(
+    relations = get_visibility_relations(db, user.telegram_id)
+    users: list[dict[str, Any]] = []
+    for item in visible_users:
+        payload = serialize_user(
             item,
             is_friend=item.telegram_id in friend_ids,
             viewer=user,
         )
-        for item in visible_users
-    ]
+        # Frontend shu belgi orqali "Hech kimga" rejimidagi odamga ham
+        # (faqat always_share ruxsat bergan bo'lsa) joy nomini ko'rsatadi.
+        payload["always_share"] = relations.is_always(item.telegram_id)
+        users.append(payload)
     return {
         "status": "ok",
         "server_time": iso_utc(utcnow()),
@@ -793,6 +797,7 @@ def search_users(
         db, user.telegram_id, [target.telegram_id for target in targets]
     )
 
+    relations = get_visibility_relations(db, user.telegram_id)
     users: list[dict[str, Any]] = []
     for target in targets:
         is_friend = target.telegram_id in friend_ids
@@ -800,6 +805,7 @@ def search_users(
         payload["friend_status"] = statuses.get(
             target.telegram_id, "accepted" if is_friend else "none"
         )
+        payload["always_share"] = relations.is_always(target.telegram_id)
         users.append(payload)
 
     return {
@@ -1107,6 +1113,7 @@ def read_friends(
     payload: list[dict[str, Any]] = []
     for friend in friends:
         item = serialize_user(friend, is_friend=True, viewer=user)
+        item["always_share"] = relations.is_always(friend.telegram_id)
         if relations.is_blocked(friend.telegram_id):
             item.update(
                 {

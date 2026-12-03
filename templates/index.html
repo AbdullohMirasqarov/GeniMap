@@ -75,8 +75,11 @@
       background: rgba(30, 41, 59, 0.95) !important;
     }
 
-    .leaflet-tile {
-      filter: sepia(100%) hue-rotate(185deg) saturate(350%) brightness(0.6) contrast(1.1);
+    /* CARTO `dark_all` o'z tungi palitrasi bilan keladi; qo'shimcha filtr
+       tuman/ko'cha nomlarini xira qilib qo'yadi. Faqat yorug' zaxira qatlamni
+       (OSM standart tile'lari) glassmorphism fonga moslab xiralashtiramiz. */
+    .leaflet-tile.tile-fallback {
+      filter: brightness(0.72) contrast(0.95) saturate(0.85);
     }
 
     .gm-icon {
@@ -402,6 +405,8 @@
         <div>
           <p class="text-sm font-extrabold leading-none tracking-tight">GeniMap</p>
           <p id="online-count" class="mt-1 text-[11px] font-medium leading-none text-gray-400">Yaqin atrof ko'rilmoqda…</p>
+          <p id="my-place"
+            class="mt-1 hidden max-w-[60vw] truncate text-[11px] font-semibold leading-none text-emerald-300"></p>
         </div>
       </div>
 
@@ -489,6 +494,7 @@
         <p id="sheet-last-seen" class="mt-1 text-xs font-medium text-gray-400">Oxirgi marta: hozir</p>
         <p id="sheet-vibe" class="mt-1 hidden truncate text-xs font-bold text-amber-200"></p>
         <p id="sheet-nearby" class="mt-1 hidden text-xs font-bold text-sky-300"></p>
+        <p id="sheet-place" class="mt-1 hidden truncate text-xs font-semibold text-emerald-300"></p>
         <p id="sheet-coords" class="mt-1 hidden text-[11px] font-medium text-gray-500"></p>
       </div>
     </div>
@@ -1128,6 +1134,7 @@
       var el = {
         map: document.getElementById("map"),
         onlineCount: document.getElementById("online-count"),
+        myPlace: document.getElementById("my-place"),
         ghostButton: document.getElementById("ghost-btn"),
         ghostModal: document.getElementById("ghost-modal"),
         ghostClose: document.getElementById("ghost-close"),
@@ -1203,6 +1210,7 @@
         sheetPioneer: document.getElementById("sheet-pioneer"),
         sheetVibe: document.getElementById("sheet-vibe"),
         sheetNearby: document.getElementById("sheet-nearby"),
+        sheetPlace: document.getElementById("sheet-place"),
         sheetCoords: document.getElementById("sheet-coords"),
         searchButton: document.getElementById("search-users-btn"),
         searchModal: document.getElementById("search-modal"),
@@ -1396,15 +1404,33 @@
           attributionControl: true
         }).setView([41.311081, 69.240562], 12);
 
-        // L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        //   maxZoom: 19,
-        //   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> hissadorlari'
-        // }).addTo(map);
-        L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/dark_nolabels/{z}/{x}/{y}.png?key=cb1_3j2w_1_23440e3f1586c22f54e36b80', {
-          attribution: '&copy; CARTO',
+        // Tungi glassmorphism uslubi: `dark_all` — tuman, ko'cha va joy nomlari
+        // (label'lar) bilan. `dark_nolabels` ishlatilmaydi, chunki nomlar kerak.
+        var tiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png', {
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>',
           subdomains: 'abcd',
-          maxZoom: 20
-        }).addTo(map);
+          maxZoom: 20,
+          detectRetina: true
+        });
+
+        // Tile'lar ketma-ket yiqilsa (provayder bloklangan/offline) — xavfsiz
+        // zaxira qatlam, u ham tuman va ko'cha nomlarini ko'rsatadi.
+        var tileErrors = 0;
+        var fallbackUsed = false;
+        tiles.on("tileerror", function () {
+          tileErrors += 1;
+          if (fallbackUsed || tileErrors < 6) {
+            return;
+          }
+          fallbackUsed = true;
+          map.removeLayer(tiles);
+          L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            maxZoom: 19,
+            className: "tile-fallback",
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> hissadorlari'
+          }).addTo(map);
+        });
+        tiles.addTo(map);
 
         L.control.zoom({ position: "bottomleft" }).addTo(map);
 
@@ -1433,6 +1459,306 @@
         }
         var km = metres / 1000;
         return (km >= 10 ? Math.round(km) : km.toFixed(1).replace(".0", "")) + "km";
+      }
+
+      // ---------------------------------------------------------------------
+      // Qisqa joy nomi (reverse geocoding) — kesh, sekin navbat, maxfiylik
+      // ---------------------------------------------------------------------
+      var PLACE_CACHE_KEY = "gm-place-cache-v1";
+      var PLACE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+      var PLACE_MAX_ENTRIES = 240;
+      var PLACE_REQUEST_GAP_MS = 1100; // OSM siyosati: sekundiga 1 so'rovdan oshmasin
+      var PLACE_TIMEOUT_MS = 8000;
+      var PLACE_PRECISION = 3; // ~100 m: kichik siljishda yangi so'rov ketmaydi
+
+      var placeStore = {
+        mem: new Map(),
+        queue: [],
+        busy: false,
+        lastAt: 0,
+        pending: new Set(),
+        failed: new Set(),
+        listeners: new Map()
+      };
+
+      function placeCacheKey(lat, lng) {
+        return Number(lat).toFixed(PLACE_PRECISION) + "," + Number(lng).toFixed(PLACE_PRECISION);
+      }
+
+      // QAT'IY MAXFIYLIK: koordinatasi yo'q (null / yashirilgan) yoki "Hech
+      // kimga" rejimidagi foydalanuvchi uchun joy nomi hech qachon olinmaydi.
+      // `never_share` serverda koordinatani null qilib yuboradi — shu sababli
+      // bu yerda faqat mavjud, ochiq koordinataga tayanamiz.
+      function userLocationShared(user) {
+        if (!user) {
+          return false;
+        }
+        if (typeof user.lat !== "number" || typeof user.lng !== "number") {
+          return false;
+        }
+        if (!Number.isFinite(user.lat) || !Number.isFinite(user.lng)) {
+          return false;
+        }
+        // `never_share` serverda koordinatani null qiladi; bu yerda qo'shimcha
+        // "Hech kimga" tekshiruvi. `always_share` esa ataylab ochilgan juftlik.
+        if (!isSelfUser(user) && user.visibility === "none" && !user.always_share) {
+          return false;
+        }
+        return true;
+      }
+
+      function placeKeyFor(user) {
+        return userLocationShared(user) ? placeCacheKey(user.lat, user.lng) : "";
+      }
+
+      function loadPlaceCache() {
+        try {
+          var raw = window.localStorage.getItem(PLACE_CACHE_KEY);
+          if (!raw) {
+            return;
+          }
+          var parsed = JSON.parse(raw);
+          var now = Date.now();
+          Object.keys(parsed || {}).forEach(function (key) {
+            var entry = parsed[key];
+            if (!entry || typeof entry.label !== "string" || !entry.label) {
+              return;
+            }
+            if (typeof entry.at !== "number" || now - entry.at > PLACE_TTL_MS) {
+              return;
+            }
+            placeStore.mem.set(key, { label: entry.label, at: entry.at });
+          });
+        } catch (error) {
+          // localStorage yo'q yoki buzilgan — faqat xotira kesh bilan ishlaymiz.
+        }
+      }
+
+      function savePlaceCache() {
+        try {
+          var out = {};
+          placeStore.mem.forEach(function (entry, key) {
+            out[key] = entry;
+          });
+          window.localStorage.setItem(PLACE_CACHE_KEY, JSON.stringify(out));
+        } catch (error) {
+          // Kvota to'lgan bo'lsa jim o'tkazamiz — kesh xotirada qoladi.
+        }
+      }
+
+      function cachedPlace(key) {
+        if (!key) {
+          return "";
+        }
+        var entry = placeStore.mem.get(key);
+        if (!entry) {
+          return "";
+        }
+        if (Date.now() - entry.at > PLACE_TTL_MS) {
+          placeStore.mem.delete(key);
+          return "";
+        }
+        return entry.label;
+      }
+
+      function notifyPlace(key) {
+        var list = placeStore.listeners.get(key);
+        if (!list) {
+          return;
+        }
+        placeStore.listeners.delete(key);
+        list.forEach(function (callback) {
+          try {
+            callback();
+          } catch (error) {
+            // UI qayta chizishdagi xato navbatni to'xtatmasin.
+          }
+        });
+      }
+
+      function storePlace(key, label) {
+        if (!key || !label) {
+          return;
+        }
+        placeStore.mem.set(key, { label: label, at: Date.now() });
+        if (placeStore.mem.size > PLACE_MAX_ENTRIES) {
+          var oldestKey = null;
+          var oldestAt = Infinity;
+          placeStore.mem.forEach(function (entry, entryKey) {
+            if (entry.at < oldestAt) {
+              oldestAt = entry.at;
+              oldestKey = entryKey;
+            }
+          });
+          if (oldestKey) {
+            placeStore.mem.delete(oldestKey);
+          }
+        }
+        savePlaceCache();
+        notifyPlace(key);
+      }
+
+      // Joy nomi kelganda UI'ni yangilash uchun obuna (bir marta chaqiriladi).
+      function onPlace(key, callback) {
+        if (!key || typeof callback !== "function") {
+          return;
+        }
+        var list = placeStore.listeners.get(key);
+        if (!list) {
+          list = [];
+          placeStore.listeners.set(key, list);
+        }
+        if (list.indexOf(callback) === -1) {
+          list.push(callback);
+        }
+      }
+
+      // Nominatim `address` yoki Photon `properties`dan qisqa nom yasaydi:
+      // avval tuman/shahar, keyin ko'cha. Ikki qismdan oshmaydi.
+      function shortPlaceName(source) {
+        if (!source || typeof source !== "object") {
+          return "";
+        }
+        function pick(keys) {
+          for (var i = 0; i < keys.length; i++) {
+            var value = source[keys[i]];
+            if (typeof value === "string" && value.trim()) {
+              return value.trim();
+            }
+          }
+          return "";
+        }
+        var area = pick(["city_district", "district", "suburb", "borough", "neighbourhood", "quarter", "city", "town", "village", "municipality", "county"]);
+        var road = pick(["road", "pedestrian", "residential", "street", "path", "name"]);
+        if (area && road && area.toLowerCase() !== road.toLowerCase()) {
+          return (area + " · " + road).slice(0, 60);
+        }
+        return (area || road || pick(["state", "country"])).slice(0, 60);
+      }
+
+      function fetchJson(url, controller) {
+        return fetch(url, {
+          signal: controller ? controller.signal : undefined,
+          headers: { Accept: "application/json" }
+        }).then(function (response) {
+          if (!response.ok) {
+            throw new Error("HTTP " + response.status);
+          }
+          return response.json();
+        });
+      }
+
+      // Nominatim asosiy, Photon zaxira manba. Ikkalasi yiqilsa — jim bo'sh.
+      function geocodePlace(lat, lng) {
+        var controller = typeof AbortController === "function" ? new AbortController() : null;
+        var timer = controller
+          ? window.setTimeout(function () {
+            controller.abort();
+          }, PLACE_TIMEOUT_MS)
+          : 0;
+        var pair = "lat=" + encodeURIComponent(lat.toFixed(5)) + "&lon=" + encodeURIComponent(lng.toFixed(5));
+        var nominatim = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=16&accept-language=uz,ru,en&" + pair;
+        var photon = "https://photon.komoot.io/reverse?limit=1&" + pair;
+
+        function stop() {
+          if (timer) {
+            window.clearTimeout(timer);
+          }
+        }
+
+        return fetchJson(nominatim, controller)
+          .then(function (data) {
+            var label = shortPlaceName(data && data.address);
+            if (!label) {
+              throw new Error("empty");
+            }
+            return label;
+          })
+          .catch(function () {
+            return fetchJson(photon, controller).then(function (data) {
+              var feature = data && Array.isArray(data.features) ? data.features[0] : null;
+              var label = feature ? shortPlaceName(feature.properties) : "";
+              if (!label) {
+                throw new Error("empty");
+              }
+              return label;
+            });
+          })
+          .then(function (label) {
+            stop();
+            return label;
+          })
+          .catch(function () {
+            stop();
+            return "";
+          });
+      }
+
+      // Navbat: bir vaqtda bitta so'rov, orasida PLACE_REQUEST_GAP_MS tanaffus.
+      function pumpPlaceQueue() {
+        if (placeStore.busy) {
+          return;
+        }
+        var job = placeStore.queue.shift();
+        if (!job) {
+          return;
+        }
+        placeStore.busy = true;
+        var wait = Math.max(0, PLACE_REQUEST_GAP_MS - (Date.now() - placeStore.lastAt));
+        window.setTimeout(function () {
+          placeStore.lastAt = Date.now();
+          geocodePlace(job.lat, job.lng).then(function (label) {
+            placeStore.pending.delete(job.key);
+            placeStore.busy = false;
+            if (label) {
+              storePlace(job.key, label);
+            } else {
+              // Topilmadi — shu sessiyada qayta so'ramaymiz.
+              placeStore.failed.add(job.key);
+              placeStore.listeners.delete(job.key);
+            }
+            pumpPlaceQueue();
+          });
+        }, wait);
+      }
+
+      function requestPlace(lat, lng) {
+        if (typeof lat !== "number" || typeof lng !== "number" || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+          return;
+        }
+        var key = placeCacheKey(lat, lng);
+        if (cachedPlace(key) || placeStore.failed.has(key) || placeStore.pending.has(key)) {
+          return;
+        }
+        placeStore.pending.add(key);
+        placeStore.queue.push({ key: key, lat: lat, lng: lng });
+        pumpPlaceQueue();
+      }
+
+      // O'z joyimiz (faqat lokatsiyani ulashayotgan bo'lsak) sarlavhada.
+      function refreshMyPlace() {
+        if (!el.myPlace) {
+          return;
+        }
+        var me = state.me;
+        if (!me || typeof me.lat !== "number" || typeof me.lng !== "number") {
+          el.myPlace.textContent = "";
+          el.myPlace.classList.add("hidden");
+          return;
+        }
+        var key = placeKeyFor(me);
+        var label = cachedPlace(key);
+        if (label) {
+          el.myPlace.textContent = "🗺 " + label;
+          el.myPlace.classList.remove("hidden");
+          return;
+        }
+        el.myPlace.textContent = "";
+        el.myPlace.classList.add("hidden");
+        if (key) {
+          onPlace(key, refreshMyPlace);
+          requestPlace(me.lat, me.lng);
+        }
       }
 
       // Kayfiyat matnidan badge uchun bitta emoji ajratadi.
@@ -1819,6 +2145,22 @@
           : "";
         el.sheetNearby.classList.toggle("hidden", !user.is_nearby);
 
+        // Qisqa joy nomi — faqat koordinatasi ochiq foydalanuvchi uchun.
+        var placeKey = placeKeyFor(user);
+        var placeLabel = cachedPlace(placeKey);
+        if (placeLabel) {
+          el.sheetPlace.textContent = "🗺 " + placeLabel;
+          el.sheetPlace.classList.remove("hidden");
+        } else {
+          el.sheetPlace.textContent = "";
+          el.sheetPlace.classList.add("hidden");
+          if (placeKey) {
+            // `renderSheet` nomlangan funksiya — obuna takrorlanmaydi.
+            onPlace(placeKey, renderSheet);
+            requestPlace(user.lat, user.lng);
+          }
+        }
+
         if (typeof user.lat === "number" && typeof user.lng === "number") {
           el.sheetCoords.textContent = "📍 " + user.lat.toFixed(5) + ", " + user.lng.toFixed(5);
           el.sheetCoords.classList.remove("hidden");
@@ -2075,6 +2417,11 @@
         var lng = position.coords.longitude;
 
         setSelfMarker(lat, lng);
+        if (state.me) {
+          state.me.lat = lat;
+          state.me.lng = lng;
+        }
+        refreshMyPlace();
 
         try {
           var response = await apiFetch(API.updateLocation, {
@@ -3134,6 +3481,14 @@
         if (friend.is_nearby) {
           metaParts.push("📍 " + formatDistance(friend.distance_m));
         }
+        var friendPlaceKey = placeKeyFor(friend);
+        var friendPlace = cachedPlace(friendPlaceKey);
+        if (friendPlace) {
+          metaParts.push("🗺 " + friendPlace);
+        } else if (friendPlaceKey) {
+          onPlace(friendPlaceKey, renderFriends);
+          requestPlace(friend.lat, friend.lng);
+        }
         if (friend.is_pioneer) {
           metaParts.unshift("⚡ Pioneer");
         }
@@ -3225,6 +3580,14 @@
         }
         if (user.is_nearby) {
           metaParts.push("📍 " + formatDistance(user.distance_m));
+        }
+        var searchPlaceKey = placeKeyFor(user);
+        var searchPlace = cachedPlace(searchPlaceKey);
+        if (searchPlace) {
+          metaParts.push("🗺 " + searchPlace);
+        } else if (searchPlaceKey) {
+          onPlace(searchPlaceKey, renderSearchResults);
+          requestPlace(user.lat, user.lng);
         }
         return '<li><button type="button" data-search-id="' + escapeHtml(user.telegram_id) + '" ' +
           'class="flex w-full items-center gap-3 rounded-2xl bg-white/5 p-2.5 text-left ring-1 ring-white/5 transition hover:bg-white/10 active:scale-[0.99]">' +
@@ -4380,6 +4743,7 @@
 
       async function start() {
         bindUi();
+        loadPlaceCache();
 
         // Birinchi kirishda rozilik olinmaguncha xarita va lokatsiya ishga tushmaydi.
         await waitForPrivacyConsent();
@@ -4423,6 +4787,7 @@
         if (state.me && typeof state.me.lat === "number" && typeof state.me.lng === "number") {
           setSelfMarker(state.me.lat, state.me.lng);
         }
+        refreshMyPlace();
 
         await syncLocationPermission();
         requestLocation();
