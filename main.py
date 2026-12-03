@@ -17,6 +17,10 @@ Endpointlar:
     POST /decline_friend — kelgan so'rovni rad etish
     POST /update_settings— maxfiylik (visibility) sozlamasini saqlash
     GET  /get_friends    — qabul qilingan do'stlar ro'yxati
+    GET  /visibility_exceptions            — individual istisnolar ro'yxatlari
+    GET  /search_visibility_users          — istisno uchun odam qidirish
+    POST /visibility_exceptions            — istisnoni qo'shish/almashtirish
+    DELETE /visibility_exceptions/{tg_id}  — istisnoni o'chirish
 """
 
 from __future__ import annotations
@@ -39,8 +43,11 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, Optional
 
 from aiogram.exceptions import TelegramAPIError
-from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Path as PathParam
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
@@ -57,6 +64,8 @@ from bot import (
     send_ping_message,
 )
 from database import (
+    EXCEPTION_ALWAYS_SHARE,
+    EXCEPTION_NEVER_SHARE,
     FRIENDSHIP_ACCEPTED,
     FRIENDSHIP_PENDING,
     PIONEER_REFERRAL_THRESHOLD,
@@ -79,6 +88,9 @@ from database import (
     get_incoming_requests,
     get_seen_ad_ids,
     get_user_by_telegram_id,
+    get_visibility_exception_modes,
+    get_visibility_exception_users,
+    get_visibility_relations,
     get_visible_users,
     haversine_m,
     increment_ping_count,
@@ -86,8 +98,10 @@ from database import (
     is_pioneer,
     mark_ad_view,
     parse_referral_param,
+    remove_visibility_exception,
     set_user_vibe,
     set_user_visibility,
+    set_visibility_exception,
     top_vibe_since,
     touch_user_activity,
     update_user_location,
@@ -242,6 +256,7 @@ def iso_utc(value: Optional[datetime]) -> Optional[str]:
 
 NEARBY_DISTANCE_METRES = 500.0
 SEARCH_RESULT_LIMIT = 20
+EXCEPTION_SEARCH_LIMIT = 10
 
 
 def _search_pattern(text: str) -> str:
@@ -353,6 +368,20 @@ def serialize_ad(ad: Ad, seen_ids: set[int]) -> dict[str, Any]:
         "cta_url": ad.cta_url,
         "is_seen": ad.id in seen_ids,
         "created_at": iso_utc(ad.created_at),
+    }
+
+
+def _exception_lists(db: Session, owner_id: int) -> dict[str, Any]:
+    """Foydalanuvchining ikkala istisno ro'yxatini frontend formatida qaytaradi."""
+    never = get_visibility_exception_users(db, owner_id, EXCEPTION_NEVER_SHARE)
+    always = get_visibility_exception_users(db, owner_id, EXCEPTION_ALWAYS_SHARE)
+    return {
+        "never_share": [serialize_profile(item) for item in never],
+        "always_share": [serialize_profile(item) for item in always],
+        "counts": {
+            "never_share": len(never),
+            "always_share": len(always),
+        },
     }
 
 
@@ -471,6 +500,25 @@ class SettingsUpdate(BaseModel):
     visibility: Literal["all", "friends", "none"]
 
 
+class VisibilityExceptionRequest(BaseModel):
+    """POST /visibility_exceptions tanasi (target_tg_id yoki target_telegram_id)."""
+
+    target_tg_id: int = Field(gt=0, le=9_007_199_254_740_991)
+    mode: Literal["never_share", "always_share"]
+
+    @model_validator(mode="before")
+    @classmethod
+    def accept_long_form(cls, data: Any) -> Any:
+        """`target_telegram_id` yuborilsa, uni `target_tg_id` ga ko'chiradi."""
+        if (
+            isinstance(data, dict)
+            and "target_tg_id" not in data
+            and "target_telegram_id" in data
+        ):
+            return {**data, "target_tg_id": data["target_telegram_id"]}
+        return data
+
+
 class VibeUpdate(BaseModel):
     """POST /update_vibe tanasi: matn va ISO-8601 tugash vaqti.
 
@@ -533,6 +581,32 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_response(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """422 javobi har qanday kiritilgan qiymatda ham JSON bo'lib qolishini ta'minlaydi.
+
+    Standart xato javobi so'rov qiymatini qaytaradi; `lat: Infinity` yoki `NaN`
+    kabi JSON bo'lmagan sonlar serializatsiyada yiqilib, 500 berardi.
+    """
+    errors = jsonable_encoder(exc.errors())
+    try:
+        json.dumps(errors, allow_nan=False)
+    except (TypeError, ValueError):
+        errors = [
+            {
+                "loc": list(error.get("loc", ())),
+                "msg": str(error.get("msg", "")),
+                "type": str(error.get("type", "")),
+            }
+            for error in exc.errors()
+        ]
+
+    logger.info("Validatsiya xatosi: %s %s", request.method, request.url.path)
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 
 @app.get("/", include_in_schema=False)
@@ -682,12 +756,6 @@ def search_users(
             "message": message,
         }
 
-    if user.visibility == VISIBILITY_NONE:
-        return empty(
-            "«Hech kimga» rejimidasiz — qidiruv uchun maxfiylikni «Hammaga» "
-            "yoki «Faqat do'stlarga» qilib o'zgartiring."
-        )
-
     if not query:
         return empty("Ism yoki @username yozing — xaritadagi odamlarni topamiz.")
 
@@ -697,6 +765,12 @@ def search_users(
         if item.telegram_id != user.telegram_id
     ]
     if not visible_ids:
+        if user.visibility == VISIBILITY_NONE:
+            return empty(
+                "«Hech kimga» rejimidasiz — qidiruv uchun maxfiylikni «Hammaga» "
+                "yoki «Faqat do'stlarga» qilib o'zgartiring. «Har doim ulashish» "
+                "ro'yxatidagi odamlar bundan mustasno."
+            )
         return empty("Hozircha xaritada qidirish mumkin bo'lgan odam yo'q.")
 
     pattern = _search_pattern(query)
@@ -892,16 +966,158 @@ def update_settings(
     }
 
 
+@app.get("/visibility_exceptions")
+def read_visibility_exceptions(
+    user: Annotated[User, Depends(current_user)],
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Foydalanuvchining «Hech qachon» va «Har doim» ro'yxatlarini qaytaradi."""
+    return {"status": "ok", **_exception_lists(db, user.telegram_id)}
+
+
+@app.get("/search_visibility_users")
+def search_visibility_users(
+    user: Annotated[User, Depends(current_user)],
+    db: Session = Depends(get_db),
+    q: str = "",
+) -> dict[str, Any]:
+    """Istisno ro'yxatiga qo'shish uchun odamlarni ism yoki @username bo'yicha qidiradi.
+
+    Qidiruv visibility rejimidan mustaqil ishlaydi — foydalanuvchi o'zi
+    tanlagan har qanday odamni ro'yxatga qo'sha oladi.
+    """
+    query = (q or "").strip().lstrip("@").strip()
+    if not query:
+        return {
+            "status": "ok",
+            "query": query,
+            "count": 0,
+            "users": [],
+            "message": "Ism yoki @username yozing.",
+        }
+
+    pattern = _search_pattern(query)
+    targets = db.scalars(
+        select(User)
+        .where(
+            User.telegram_id != user.telegram_id,
+            or_(
+                User.full_name.ilike(pattern, escape="\\"),
+                User.username.ilike(pattern, escape="\\"),
+            ),
+        )
+        .order_by(User.full_name.asc())
+        .limit(EXCEPTION_SEARCH_LIMIT)
+    ).all()
+
+    modes = get_visibility_exception_modes(db, user.telegram_id)
+    users: list[dict[str, Any]] = []
+    for target in targets:
+        item = serialize_profile(target)
+        item["exception_mode"] = modes.get(target.telegram_id)
+        users.append(item)
+
+    return {
+        "status": "ok",
+        "query": query,
+        "count": len(users),
+        "users": users,
+        "message": "" if users else f"«{query}» bo'yicha hech kim topilmadi.",
+    }
+
+
+@app.post("/visibility_exceptions")
+def upsert_visibility_exception(
+    payload: VisibilityExceptionRequest,
+    user: Annotated[User, Depends(current_user)],
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Odamni «Hech qachon» yoki «Har doim ulashish» ro'yxatiga qo'shadi.
+
+    Bitta odam faqat bitta ro'yxatda bo'ladi: yangi rejim eskisini almashtiradi.
+    """
+    if payload.target_tg_id == user.telegram_id:
+        raise HTTPException(
+            status_code=400, detail="O'zingizni istisnolar ro'yxatiga qo'sha olmaysiz"
+        )
+
+    target = get_user_by_telegram_id(db, payload.target_tg_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Foydalanuvchi topilmadi")
+
+    try:
+        set_visibility_exception(db, user.telegram_id, target.telegram_id, payload.mode)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    logger.info(
+        "Istisno yangilandi: %s → %s (%s)",
+        user.telegram_id,
+        target.telegram_id,
+        payload.mode,
+    )
+    message = (
+        "Endi bu odam sizni ko'rmaydi, siz ham uni ko'rmaysiz"
+        if payload.mode == EXCEPTION_NEVER_SHARE
+        else "Asosiy rejimdan qat'i nazar bu odam sizni ko'radi"
+    )
+    return {
+        "status": "ok",
+        "mode": payload.mode,
+        "target": serialize_profile(target),
+        "message": message,
+        **_exception_lists(db, user.telegram_id),
+    }
+
+
+@app.delete("/visibility_exceptions/{target_tg_id}")
+def delete_visibility_exception(
+    target_tg_id: Annotated[int, PathParam(gt=0, le=9_007_199_254_740_991)],
+    user: Annotated[User, Depends(current_user)],
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Odamni istisnolar ro'yxatidan o'chiradi (ikkala ro'yxatdan ham)."""
+    if target_tg_id == user.telegram_id:
+        raise HTTPException(status_code=400, detail="Bu amal o'zingizga nisbatan mumkin emas")
+
+    if not remove_visibility_exception(db, user.telegram_id, target_tg_id):
+        raise HTTPException(status_code=404, detail="Bu odam istisnolar ro'yxatida yo'q")
+
+    logger.info("Istisno o'chirildi: %s → %s", user.telegram_id, target_tg_id)
+    return {
+        "status": "ok",
+        "target_telegram_id": int(target_tg_id),
+        "message": "Ro'yxatdan o'chirildi",
+        **_exception_lists(db, user.telegram_id),
+    }
+
+
 @app.get("/get_friends")
 def read_friends(
     user: Annotated[User, Depends(current_user)],
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Joriy foydalanuvchining qabul qilingan do'stlari ro'yxatini qaytaradi."""
+    """Joriy foydalanuvchining qabul qilingan do'stlari ro'yxatini qaytaradi.
+
+    `never_share` istisnosidagi do'st ro'yxatda qoladi, lekin uning
+    koordinatalari va masofasi oshkor qilinmaydi.
+    """
     friends = get_friends(db, user.telegram_id)
-    payload = [
-        serialize_user(friend, is_friend=True, viewer=user) for friend in friends
-    ]
+    relations = get_visibility_relations(db, user.telegram_id)
+    payload: list[dict[str, Any]] = []
+    for friend in friends:
+        item = serialize_user(friend, is_friend=True, viewer=user)
+        if relations.is_blocked(friend.telegram_id):
+            item.update(
+                {
+                    "lat": None,
+                    "lng": None,
+                    "last_updated": None,
+                    "is_nearby": False,
+                    "distance_m": None,
+                }
+            )
+        payload.append(item)
     return {
         "status": "ok",
         "server_time": iso_utc(utcnow()),
@@ -968,7 +1184,7 @@ def read_ads(
 
 @app.post("/ads/{ad_id}/view")
 def view_ad(
-    ad_id: int,
+    ad_id: Annotated[int, PathParam(gt=0, le=9_007_199_254_740_991)],
     user: Annotated[User, Depends(current_user)],
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:

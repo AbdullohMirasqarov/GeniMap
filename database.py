@@ -54,10 +54,19 @@ VISIBILITY_VALUES = (VISIBILITY_ALL, VISIBILITY_FRIENDS, VISIBILITY_NONE)
 FRIENDSHIP_PENDING = "pending"
 FRIENDSHIP_ACCEPTED = "accepted"
 
+# Individual maxfiylik istisnolari (asosiy rejimdan tashqari qo'lda tanlangan odamlar).
+EXCEPTION_NEVER_SHARE = "never_share"
+EXCEPTION_ALWAYS_SHARE = "always_share"
+EXCEPTION_MODES = (EXCEPTION_NEVER_SHARE, EXCEPTION_ALWAYS_SHARE)
+
 # Referal (do'stlarni taklif qilish) sozlamalari.
 REFERRAL_PREFIX = "inv_"
 PIONEER_REFERRAL_THRESHOLD = 3
 PIONEER_VIBE_HOURS = 48
+
+# Telegram ID'lar 52 bitga sig'adi. Bundan katta qiymat BIGINT ustuniga sig'maydi
+# va so'rovni 500 xatosi bilan yiqitardi (masalan `start=inv_999999999999999999999`).
+TELEGRAM_ID_MAX = 9_007_199_254_740_991
 
 
 def normalize_database_url(raw_url: str) -> str:
@@ -195,6 +204,43 @@ class Friendship(Base):
         return (
             f"<Friendship {self.user_id_1}->{self.user_id_2} "
             f"status={self.status!r}>"
+        )
+
+
+class VisibilityException(Base):
+    """Asosiy visibility rejimiga individual istisno.
+
+    `owner_id` — istisnoni o'rnatgan foydalanuvchi, `target_id` — tanlangan
+    odam (ikkalasi ham Telegram ID). `mode`:
+    - `never_share` — ikkala tomonga ham lokatsiya ko'rinmaydi;
+    - `always_share` — asosiy rejim `none` bo'lsa ham juftlik ko'rinadi.
+
+    Bitta juftlik uchun faqat bitta yozuv bo'ladi (unique constraint), shu
+    sababli bir odam bir vaqtda ikkala ro'yxatda bo'la olmaydi: yangi rejim
+    eskisini almashtiradi.
+    """
+
+    __tablename__ = "visibility_exceptions"
+    __table_args__ = (
+        UniqueConstraint(
+            "owner_id", "target_id", name="uq_visibility_exceptions_pair"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner_id: Mapped[int] = mapped_column(BigInteger, index=True, nullable=False)
+    target_id: Mapped[int] = mapped_column(BigInteger, index=True, nullable=False)
+    mode: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default=EXCEPTION_NEVER_SHARE,
+        server_default=EXCEPTION_NEVER_SHARE,
+    )
+
+    def __repr__(self) -> str:  # pragma: no cover - faqat debug uchun
+        return (
+            f"<VisibilityException {self.owner_id}->{self.target_id} "
+            f"mode={self.mode!r}>"
         )
 
 
@@ -651,11 +697,202 @@ def set_user_visibility(session: Session, user: User, visibility: str) -> User:
     return user
 
 
-def _may_view(viewer: User, target: User, friend_ids: set[int]) -> bool:
+class VisibilityRelations:
+    """Joriy foydalanuvchiga tegishli individual istisnolar to'plami.
+
+    - `my_never` / `my_always` — foydalanuvchi o'zi tanlagan odamlar;
+    - `never_me` / `always_me` — foydalanuvchini o'z ro'yxatiga kiritgan odamlar.
+
+    `never_share` har doim ustuvor: agar odam ikkala tomondan ham `never`
+    ro'yxatida bo'lsa, juftlik ko'rinmaydi.
+    """
+
+    __slots__ = ("my_never", "my_always", "never_me", "always_me")
+
+    def __init__(
+        self,
+        *,
+        my_never: Optional[set[int]] = None,
+        my_always: Optional[set[int]] = None,
+        never_me: Optional[set[int]] = None,
+        always_me: Optional[set[int]] = None,
+    ) -> None:
+        self.my_never = my_never or set()
+        self.my_always = my_always or set()
+        self.never_me = never_me or set()
+        self.always_me = always_me or set()
+
+    def is_blocked(self, other_id: int) -> bool:
+        """Juftlikdan kamida bittasi `never_share` tanlaganini bildiradi."""
+        other_id = int(other_id)
+        return other_id in self.my_never or other_id in self.never_me
+
+    def is_always(self, other_id: int) -> bool:
+        """Juftlikdan kamida bittasi `always_share` tanlaganini bildiradi."""
+        other_id = int(other_id)
+        return other_id in self.my_always or other_id in self.always_me
+
+    def mode_for(self, other_id: int) -> Optional[str]:
+        """Foydalanuvchi o'zi tanlagan rejimni qaytaradi (bo'lmasa None)."""
+        other_id = int(other_id)
+        if other_id in self.my_never:
+            return EXCEPTION_NEVER_SHARE
+        if other_id in self.my_always:
+            return EXCEPTION_ALWAYS_SHARE
+        return None
+
+
+def get_visibility_relations(
+    session: Session, telegram_id: int
+) -> VisibilityRelations:
+    """Bitta so'rovda foydalanuvchiga tegishli barcha istisnolarni yig'adi."""
+    rows = session.scalars(
+        select(VisibilityException).where(
+            or_(
+                VisibilityException.owner_id == int(telegram_id),
+                VisibilityException.target_id == int(telegram_id),
+            )
+        )
+    ).all()
+
+    relations = VisibilityRelations()
+    for row in rows:
+        if row.owner_id == int(telegram_id):
+            if row.mode == EXCEPTION_NEVER_SHARE:
+                relations.my_never.add(int(row.target_id))
+            elif row.mode == EXCEPTION_ALWAYS_SHARE:
+                relations.my_always.add(int(row.target_id))
+            continue
+
+        if row.mode == EXCEPTION_NEVER_SHARE:
+            relations.never_me.add(int(row.owner_id))
+        elif row.mode == EXCEPTION_ALWAYS_SHARE:
+            relations.always_me.add(int(row.owner_id))
+
+    return relations
+
+
+def get_visibility_exception_modes(
+    session: Session, owner_id: int
+) -> dict[int, str]:
+    """Foydalanuvchi o'zi tanlagan istisnolarni `target_id → mode` ko'rinishida qaytaradi."""
+    rows = session.scalars(
+        select(VisibilityException).where(
+            VisibilityException.owner_id == int(owner_id)
+        )
+    ).all()
+    return {int(row.target_id): row.mode for row in rows}
+
+
+def get_visibility_exception_users(
+    session: Session, owner_id: int, mode: str
+) -> list[User]:
+    """Berilgan ro'yxatdagi (`never_share`/`always_share`) odamlarni qaytaradi."""
+    if mode not in EXCEPTION_MODES:
+        raise ValueError(f"istisno rejimi noto'g'ri: {mode!r}")
+
+    rows = session.scalars(
+        select(User)
+        .join(VisibilityException, VisibilityException.target_id == User.telegram_id)
+        .where(
+            VisibilityException.owner_id == int(owner_id),
+            VisibilityException.mode == mode,
+        )
+        .order_by(User.full_name.asc())
+    ).all()
+    return list(rows)
+
+
+def set_visibility_exception(
+    session: Session, owner_id: int, target_id: int, mode: str
+) -> VisibilityException:
+    """Istisnoni qo'shadi yoki mavjudini yangi rejimga o'tkazadi.
+
+    Bir juftlik uchun bitta yozuv saqlanadi: odamni `always_share` dan
+    `never_share` ga (yoki teskarisiga) ko'chirish eskisini almashtiradi.
+    """
+    if mode not in EXCEPTION_MODES:
+        raise ValueError(f"istisno rejimi noto'g'ri: {mode!r}")
+
+    owner_id = int(owner_id)
+    target_id = int(target_id)
+    if owner_id == target_id:
+        raise ValueError("O'zingizni istisnolar ro'yxatiga qo'sha olmaysiz")
+
+    exception = session.scalar(
+        select(VisibilityException).where(
+            VisibilityException.owner_id == owner_id,
+            VisibilityException.target_id == target_id,
+        )
+    )
+    if exception is None:
+        exception = VisibilityException(
+            owner_id=owner_id,
+            target_id=target_id,
+            mode=mode,
+        )
+        session.add(exception)
+    else:
+        exception.mode = mode
+
+    try:
+        session.commit()
+    except Exception:  # parallel so'rovlarda unique constraint
+        session.rollback()
+        exception = session.scalar(
+            select(VisibilityException).where(
+                VisibilityException.owner_id == owner_id,
+                VisibilityException.target_id == target_id,
+            )
+        )
+        if exception is None:
+            raise
+        exception.mode = mode
+        session.commit()
+
+    session.refresh(exception)
+    return exception
+
+
+def remove_visibility_exception(
+    session: Session, owner_id: int, target_id: int
+) -> bool:
+    """Odamni ikkala ro'yxatdan ham o'chiradi.
+
+    Qaytaradi: `True` — yozuv o'chirildi, `False` — istisno topilmadi.
+    """
+    exception = session.scalar(
+        select(VisibilityException).where(
+            VisibilityException.owner_id == int(owner_id),
+            VisibilityException.target_id == int(target_id),
+        )
+    )
+    if exception is None:
+        return False
+
+    session.delete(exception)
+    session.commit()
+    return True
+
+
+def _may_view(
+    viewer: User,
+    target: User,
+    friend_ids: set[int],
+    relations: Optional[VisibilityRelations] = None,
+) -> bool:
     """Bitta yo'nalishdagi ruxsatni tekshiradi.
 
     `all` — hammaga ochiq; `friends` — faqat do'stlarga ochiq; `none` — yopiq.
+    `relations` berilganda `never_share` yopadi, `always_share` esa asosiy
+    rejimdan qat'i nazar ochadi.
     """
+    if relations is not None:
+        if relations.is_blocked(target.telegram_id):
+            return False
+        if relations.is_always(target.telegram_id):
+            return True
+
     if target.visibility == VISIBILITY_NONE:
         return False
     if target.visibility == VISIBILITY_ALL:
@@ -752,7 +989,9 @@ def parse_referral_param(start_param: Optional[str]) -> Optional[int]:
         referrer_id = int(raw[len(REFERRAL_PREFIX) :])
     except (TypeError, ValueError):
         return None
-    return referrer_id if referrer_id > 0 else None
+    if not 0 < referrer_id <= TELEGRAM_ID_MAX:
+        return None
+    return referrer_id
 
 
 def apply_referral(
@@ -937,27 +1176,40 @@ def top_vibe_since(
 def get_visible_users(session: Session, viewer: User) -> list[User]:
     """Simmetriya qoidasi asosida ko'rinadigan foydalanuvchilarni qaytaradi.
 
-    - `viewer.visibility == 'none'` bo'lsa — bo'sh ro'yxat (u hech kimni ko'rmaydi);
-    - har bir nishon uchun ikki shart bajarilishi kerak:
+    - `viewer.visibility == 'none'` bo'lsa — odatda bo'sh ro'yxat (u hech kimni
+      ko'rmaydi), faqat `always_share` istisnosi qo'yilgan odamlar ko'rinadi;
+    - `never_share` (ikki tomondan ham) juftlikni butunlay yashiradi va
+      `always_share` dan ustuvor turadi;
+    - qolgan holatda har bir nishon uchun ikki shart bajarilishi kerak:
       viewer nishonni ko'ra olsin VA nishon viewerga ruxsat bergan bo'lsin;
     - o'zi ro'yxatda qoladi (frontend uni alohida marker sifatida chizadi).
     """
-    if viewer.visibility == VISIBILITY_NONE:
-        return []
-
     friend_ids = get_friend_ids(session, viewer.telegram_id)
+    relations = get_visibility_relations(session, viewer.telegram_id)
     visible: list[User] = []
 
     for target in get_all_users(session):
         if target.telegram_id == viewer.telegram_id:
+            if viewer.visibility != VISIBILITY_NONE:
+                visible.append(target)
+            continue
+
+        if relations.is_blocked(target.telegram_id):
+            continue
+
+        # `always_share` asosiy rejimdan qat'i nazar juftlikni ochadi.
+        if relations.is_always(target.telegram_id):
             visible.append(target)
+            continue
+
+        if viewer.visibility == VISIBILITY_NONE:
             continue
 
         target_is_friend = target.telegram_id in friend_ids
         viewer_can_see = viewer.visibility == VISIBILITY_ALL or (
             viewer.visibility == VISIBILITY_FRIENDS and target_is_friend
         )
-        target_allows = _may_view(viewer, target, friend_ids)
+        target_allows = _may_view(viewer, target, friend_ids, relations)
 
         if viewer_can_see and target_allows:
             visible.append(target)

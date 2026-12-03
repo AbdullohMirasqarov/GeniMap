@@ -576,6 +576,44 @@
         </label>
       </div>
 
+      <div class="mt-4 space-y-4 border-t border-white/10 pt-4">
+        <div>
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-[11px] font-extrabold uppercase tracking-wide text-rose-300">🚫 Hech qachon ulashilmasin
+            </p>
+            <span id="never-count"
+              class="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-extrabold text-rose-200 ring-1 ring-rose-400/25">0</span>
+          </div>
+          <p class="mt-1 text-[10px] leading-snug text-gray-500">Bu odamlar sizni ko'rmaydi, siz ham ularni
+            ko'rmaysiz.</p>
+          <input id="never-search" type="search" placeholder="@username yoki ism…" autocomplete="off"
+            class="mt-2 w-full rounded-xl bg-white/5 px-3 py-2 text-xs font-medium text-white placeholder-gray-500 ring-1 ring-white/10 outline-none focus:ring-2 focus:ring-rose-400/60">
+          <ul id="never-results" class="no-scrollbar mt-1.5 hidden max-h-36 space-y-1 overflow-y-auto"></ul>
+          <ul id="never-list" class="mt-1.5 space-y-1.5"></ul>
+          <p id="never-empty"
+            class="mt-1.5 rounded-xl border border-dashed border-white/10 px-3 py-2 text-center text-[10px] font-medium text-gray-500">
+            Hozircha bo'sh — hech kimni tanlamagansiz.</p>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-[11px] font-extrabold uppercase tracking-wide text-emerald-300">✅ Har doim ulashish
+            </p>
+            <span id="always-count"
+              class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-extrabold text-emerald-200 ring-1 ring-emerald-400/25">0</span>
+          </div>
+          <p class="mt-1 text-[10px] leading-snug text-gray-500">«Hech kimga» rejimida ham shu odamlar sizni
+            ko'radi.</p>
+          <input id="always-search" type="search" placeholder="@username yoki ism…" autocomplete="off"
+            class="mt-2 w-full rounded-xl bg-white/5 px-3 py-2 text-xs font-medium text-white placeholder-gray-500 ring-1 ring-white/10 outline-none focus:ring-2 focus:ring-emerald-400/60">
+          <ul id="always-results" class="no-scrollbar mt-1.5 hidden max-h-36 space-y-1 overflow-y-auto"></ul>
+          <ul id="always-list" class="mt-1.5 space-y-1.5"></ul>
+          <p id="always-empty"
+            class="mt-1.5 rounded-xl border border-dashed border-white/10 px-3 py-2 text-center text-[10px] font-medium text-gray-500">
+            Hozircha bo'sh — hech kimni tanlamagansiz.</p>
+        </div>
+      </div>
+
       <p class="mt-3 text-center text-[11px] font-medium text-gray-500">Tanlov darhol saqlanadi.</p>
       <p id="settings-status" class="mt-1 min-h-[1rem] text-center text-xs font-medium text-gray-400"></p>
 
@@ -1010,6 +1048,8 @@
         addFriend: "/add_friend",
         searchUsers: "/search_users",
         updateSettings: "/update_settings",
+        exceptions: "/visibility_exceptions",
+        searchExceptions: "/search_visibility_users",
         friends: "/get_friends",
         requests: "/get_requests",
         acceptFriend: "/accept_friend",
@@ -1073,6 +1113,11 @@
         searchBusy: false,
         searchSeq: 0,
         searchTimer: null,
+        exceptions: { never_share: [], always_share: [] },
+        exceptionSearch: {
+          never_share: { query: "", results: [], busy: false, note: "", seq: 0, timer: null },
+          always_share: { query: "", results: [], busy: false, note: "", seq: 0, timer: null }
+        },
         ads: [],
         adsLoaded: false,
         adAutoOpened: false,
@@ -1100,6 +1145,16 @@
         settingsClose: document.getElementById("settings-close"),
         settingsStatus: document.getElementById("settings-status"),
         settingsPrivacy: document.getElementById("settings-privacy-btn"),
+        neverSearch: document.getElementById("never-search"),
+        neverResults: document.getElementById("never-results"),
+        neverList: document.getElementById("never-list"),
+        neverCount: document.getElementById("never-count"),
+        neverEmpty: document.getElementById("never-empty"),
+        alwaysSearch: document.getElementById("always-search"),
+        alwaysResults: document.getElementById("always-results"),
+        alwaysList: document.getElementById("always-list"),
+        alwaysCount: document.getElementById("always-count"),
+        alwaysEmpty: document.getElementById("always-empty"),
         privacyGate: document.getElementById("privacy-gate"),
         privacyClose: document.getElementById("privacy-close"),
         privacyAccept: document.getElementById("privacy-accept"),
@@ -2340,9 +2395,12 @@
 
       function openSettingsModal() {
         renderVisibilityOptions();
+        resetExceptionSearches();
+        renderVisibilityExceptions();
         el.settingsStatus.textContent = "";
         el.settingsModal.classList.remove("hidden");
         el.settingsModal.classList.add("flex");
+        loadVisibilityExceptions();
         haptic("light");
       }
 
@@ -2393,6 +2451,340 @@
           el.settingsStatus.textContent = "Aloqa uzildi";
           toast("Sozlamani saqlab bo'lmadi", "error");
         }
+      }
+
+      // ---------------------------------------------------------------------
+      // Individual maxfiylik istisnolari — «Hech qachon» / «Har doim ulashish»
+      // ---------------------------------------------------------------------
+
+      var EXCEPTION_MODES = ["never_share", "always_share"];
+
+      function exceptionEls(mode) {
+        if (mode === "never_share") {
+          return {
+            input: el.neverSearch,
+            results: el.neverResults,
+            list: el.neverList,
+            count: el.neverCount,
+            empty: el.neverEmpty
+          };
+        }
+        return {
+          input: el.alwaysSearch,
+          results: el.alwaysResults,
+          list: el.alwaysList,
+          count: el.alwaysCount,
+          empty: el.alwaysEmpty
+        };
+      }
+
+      function exceptionSearchState(mode) {
+        return state.exceptionSearch[mode];
+      }
+
+      function exceptionListFor(mode) {
+        var list = state.exceptions && state.exceptions[mode];
+        return Array.isArray(list) ? list : [];
+      }
+
+      // Odam hozir qaysi ro'yxatda ekanini qaytaradi (bo'lmasa null).
+      function exceptionModeOf(telegramId) {
+        var id = Number(telegramId);
+        var never = exceptionListFor("never_share");
+        var always = exceptionListFor("always_share");
+        var index;
+        for (index = 0; index < never.length; index += 1) {
+          if (Number(never[index].telegram_id) === id) {
+            return "never_share";
+          }
+        }
+        for (index = 0; index < always.length; index += 1) {
+          if (Number(always[index].telegram_id) === id) {
+            return "always_share";
+          }
+        }
+        return null;
+      }
+
+      function exceptionPersonHtml(user, trailingHtml) {
+        var name = escapeHtml(user.full_name || "GeniMap foydalanuvchisi");
+        var handle = user.username ? "@" + escapeHtml(user.username) : "username yo'q";
+        return '<img src="' + escapeHtml(avatarFor(user)) + '" alt="" ' +
+          'class="h-7 w-7 shrink-0 rounded-full object-cover ring-1 ring-white/15">' +
+          '<span class="min-w-0 flex-1">' +
+          '<span class="block truncate text-[11px] font-bold text-white">' + name + '</span>' +
+          '<span class="block truncate text-[10px] font-medium text-gray-400">' + handle + '</span>' +
+          '</span>' + trailingHtml;
+      }
+
+      function exceptionMemberHtml(mode, user) {
+        var id = escapeHtml(user.telegram_id);
+        var trailing = '<button type="button" data-exception-remove="' + mode + '" data-exception-id="' + id + '"' +
+          ' aria-label="Ro\'yxatdan o\'chirish" ' +
+          'class="shrink-0 rounded-lg bg-white/5 px-2 py-1 text-[11px] font-bold text-gray-300 ring-1 ring-white/10 transition hover:bg-white/10 active:scale-95">✕</button>';
+        return '<li class="flex items-center gap-2.5 rounded-xl bg-white/5 p-2 ring-1 ring-white/10">' +
+          exceptionPersonHtml(user, trailing) + '</li>';
+      }
+
+      function exceptionResultHtml(mode, user) {
+        var current = exceptionModeOf(user.telegram_id);
+        var trailing;
+        if (current === mode) {
+          trailing = '<span class="shrink-0 rounded-lg bg-white/5 px-2 py-1 text-[10px] font-bold text-gray-400 ring-1 ring-white/10">Qo\'shilgan ✓</span>';
+        } else {
+          var palette = mode === "never_share"
+            ? "bg-rose-500/20 text-rose-100 ring-1 ring-rose-400/30"
+            : "bg-emerald-500/20 text-emerald-100 ring-1 ring-emerald-400/30";
+          trailing = '<button type="button" data-exception-add="' + mode + '" data-exception-id="' +
+            escapeHtml(user.telegram_id) + '" ' +
+            'class="shrink-0 rounded-lg px-2.5 py-1 text-[10px] font-extrabold transition active:scale-95 ' +
+            palette + '">' + (current ? "Ko'chirish" : "Qo'shish") + '</button>';
+        }
+        return '<li class="flex items-center gap-2.5 rounded-xl bg-black/25 p-2 ring-1 ring-white/10">' +
+          exceptionPersonHtml(user, trailing) + '</li>';
+      }
+
+      function renderExceptionResults(mode) {
+        var refs = exceptionEls(mode);
+        var search = exceptionSearchState(mode);
+        if (!refs.results) {
+          return;
+        }
+        var query = String(search.query || "").trim();
+        if (!query) {
+          refs.results.innerHTML = "";
+          refs.results.classList.add("hidden");
+          return;
+        }
+        refs.results.classList.remove("hidden");
+        if (search.busy) {
+          refs.results.innerHTML = '<li class="px-2 py-1.5 text-[10px] font-medium text-gray-400">Qidirilmoqda…</li>';
+          return;
+        }
+        if (!search.results.length) {
+          refs.results.innerHTML = '<li class="px-2 py-1.5 text-[10px] font-medium text-gray-400">' +
+            escapeHtml(search.note || "Hech kim topilmadi 🔍") + '</li>';
+          return;
+        }
+        refs.results.innerHTML = search.results.map(function (user) {
+          return exceptionResultHtml(mode, user);
+        }).join("");
+      }
+
+      function renderVisibilityExceptions() {
+        EXCEPTION_MODES.forEach(function (mode) {
+          var refs = exceptionEls(mode);
+          var list = exceptionListFor(mode);
+          if (refs.count) {
+            refs.count.textContent = String(list.length);
+          }
+          if (refs.list) {
+            refs.list.innerHTML = list.map(function (user) {
+              return exceptionMemberHtml(mode, user);
+            }).join("");
+          }
+          if (refs.empty) {
+            refs.empty.classList.toggle("hidden", list.length > 0);
+          }
+          renderExceptionResults(mode);
+        });
+      }
+
+      function applyExceptionLists(payload) {
+        if (!payload) {
+          return;
+        }
+        var never = Array.isArray(payload.never_share) ? payload.never_share : exceptionListFor("never_share");
+        var always = Array.isArray(payload.always_share) ? payload.always_share : exceptionListFor("always_share");
+        state.exceptions = { never_share: never, always_share: always };
+      }
+
+      async function loadVisibilityExceptions() {
+        try {
+          var response = await apiFetch(API.exceptions);
+          var data = await response.json().catch(function () {
+            return {};
+          });
+          if (!response.ok) {
+            if (response.status !== 401) {
+              el.settingsStatus.textContent = "Ro'yxatlarni yuklab bo'lmadi 😕";
+            }
+            return;
+          }
+          applyExceptionLists(data);
+          renderVisibilityExceptions();
+        } catch (error) {
+          console.error("visibility_exceptions", error);
+        }
+      }
+
+      async function runExceptionSearch(mode) {
+        var search = exceptionSearchState(mode);
+        var queryText = String(search.query || "").trim().replace(/^@+/, "").trim();
+        var seq = ++search.seq;
+
+        if (!queryText) {
+          search.busy = false;
+          search.results = [];
+          search.note = "";
+          renderExceptionResults(mode);
+          return;
+        }
+
+        search.busy = true;
+        renderExceptionResults(mode);
+
+        try {
+          var response = await apiFetch(API.searchExceptions + "?q=" + encodeURIComponent(queryText));
+          var data = await response.json().catch(function () {
+            return {};
+          });
+          if (seq !== search.seq) {
+            return;
+          }
+          if (!response.ok) {
+            search.results = [];
+            search.note = typeof data.detail === "string" ? data.detail : "Qidiruv bajarilmadi 😕";
+            return;
+          }
+          search.results = Array.isArray(data.users) ? data.users : [];
+          search.note = typeof data.message === "string" ? data.message : "";
+        } catch (error) {
+          if (seq !== search.seq) {
+            return;
+          }
+          console.error("search_visibility_users", error);
+          search.results = [];
+          search.note = "Aloqa uzildi — qayta urinib ko'ring 📡";
+        } finally {
+          if (seq === search.seq) {
+            search.busy = false;
+            renderExceptionResults(mode);
+          }
+        }
+      }
+
+      function scheduleExceptionSearch(mode) {
+        var search = exceptionSearchState(mode);
+        var refs = exceptionEls(mode);
+        search.query = refs.input ? refs.input.value : "";
+        search.note = "";
+
+        if (search.timer) {
+          window.clearTimeout(search.timer);
+          search.timer = null;
+        }
+
+        if (!String(search.query).trim()) {
+          search.seq += 1;
+          search.busy = false;
+          search.results = [];
+          renderExceptionResults(mode);
+          return;
+        }
+
+        search.busy = true;
+        renderExceptionResults(mode);
+        search.timer = window.setTimeout(function () {
+          search.timer = null;
+          runExceptionSearch(mode);
+        }, 320);
+      }
+
+      async function addVisibilityException(mode, targetId) {
+        var id = Number(targetId);
+        if (!id) {
+          return;
+        }
+        try {
+          var response = await apiFetch(API.exceptions, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ target_tg_id: id, mode: mode })
+          });
+          var data = await response.json().catch(function () {
+            return {};
+          });
+          if (!response.ok) {
+            toast(typeof data.detail === "string" ? data.detail : "Ro'yxatga qo'shib bo'lmadi", "error");
+            haptic("error");
+            return;
+          }
+          applyExceptionLists(data);
+          renderVisibilityExceptions();
+          toast(data.message || "Ro'yxatga qo'shildi ✅", "success");
+          haptic("success");
+          refreshUsers();
+        } catch (error) {
+          console.error("add_visibility_exception", error);
+          toast("Aloqa uzildi — qayta urinib ko'ring 📡", "error");
+        }
+      }
+
+      async function removeVisibilityException(targetId) {
+        var id = Number(targetId);
+        if (!id) {
+          return;
+        }
+        try {
+          var response = await apiFetch(API.exceptions + "/" + encodeURIComponent(id), {
+            method: "DELETE"
+          });
+          var data = await response.json().catch(function () {
+            return {};
+          });
+          if (!response.ok) {
+            toast(typeof data.detail === "string" ? data.detail : "Ro'yxatdan o'chirib bo'lmadi", "error");
+            haptic("error");
+            return;
+          }
+          applyExceptionLists(data);
+          renderVisibilityExceptions();
+          toast("Ro'yxatdan o'chirildi", "success");
+          haptic("success");
+          refreshUsers();
+        } catch (error) {
+          console.error("remove_visibility_exception", error);
+          toast("Aloqa uzildi — qayta urinib ko'ring 📡", "error");
+        }
+      }
+
+      function handleExceptionClick(event) {
+        var target = event.target;
+        if (!target || !target.closest) {
+          return;
+        }
+        var addButton = target.closest("[data-exception-add]");
+        if (addButton) {
+          addVisibilityException(
+            addButton.getAttribute("data-exception-add"),
+            addButton.getAttribute("data-exception-id")
+          );
+          return;
+        }
+        var removeButton = target.closest("[data-exception-remove]");
+        if (removeButton) {
+          removeVisibilityException(removeButton.getAttribute("data-exception-id"));
+        }
+      }
+
+      function resetExceptionSearches() {
+        EXCEPTION_MODES.forEach(function (mode) {
+          var search = exceptionSearchState(mode);
+          if (search.timer) {
+            window.clearTimeout(search.timer);
+            search.timer = null;
+          }
+          search.query = "";
+          search.results = [];
+          search.note = "";
+          search.busy = false;
+          search.seq += 1;
+          var refs = exceptionEls(mode);
+          if (refs.input) {
+            refs.input.value = "";
+          }
+        });
       }
 
       // ---------------------------------------------------------------------
@@ -3745,6 +4137,22 @@
             }
           });
         });
+
+        [el.neverResults, el.alwaysResults, el.neverList, el.alwaysList].forEach(function (node) {
+          if (node) {
+            node.addEventListener("click", handleExceptionClick);
+          }
+        });
+        if (el.neverSearch) {
+          el.neverSearch.addEventListener("input", function () {
+            scheduleExceptionSearch("never_share");
+          });
+        }
+        if (el.alwaysSearch) {
+          el.alwaysSearch.addEventListener("input", function () {
+            scheduleExceptionSearch("always_share");
+          });
+        }
 
         el.searchButton.addEventListener("click", openSearchModal);
         el.searchClose.addEventListener("click", closeSearchModal);
