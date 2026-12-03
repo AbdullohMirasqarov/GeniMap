@@ -9,6 +9,7 @@ Kerakli muhit o'zgaruvchilari loyiha papkasidagi `.env` faylidan o'qiladi:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import urllib.parse
@@ -19,7 +20,12 @@ from aiogram import Bot, Dispatcher, F, Router, html
 from dotenv import load_dotenv
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import (
+    TelegramAPIError,
+    TelegramBadRequest,
+    TelegramForbiddenError,
+    TelegramRetryAfter,
+)
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -39,6 +45,7 @@ from database import (
     are_friends,
     create_ad,
     delete_ad,
+    get_all_users,
     get_user_by_telegram_id,
     is_pioneer,
     list_ads_with_stats,
@@ -535,6 +542,12 @@ def _admin_menu_keyboard() -> InlineKeyboardMarkup:
                     callback_data="admin:list",
                 )
             ],
+            [
+                InlineKeyboardButton(
+                    text="📢 Hammaga xabar yuborish",
+                    callback_data="admin:broadcast",
+                )
+            ],
         ]
     )
 
@@ -544,7 +557,9 @@ def _admin_menu_text() -> str:
     return (
         "🛠 <b>GeniMap admin panel</b>\n\n"
         "Bu yerdan mini-app'dagi story-bannerlarni boshqarasiz.\n"
-        "Har bir o'zgarish foydalanuvchilarga darhol ko'rinadi."
+        "Har bir o'zgarish foydalanuvchilarga darhol ko'rinadi.\n\n"
+        "📢 «Hammaga xabar yuborish» — bazadagi barcha foydalanuvchilarga\n"
+        "bitta xabarni nusxa ko'rinishida tarqatadi."
     )
 
 
@@ -895,3 +910,325 @@ async def admin_delete_ad(callback: CallbackQuery) -> None:
             await callback.message.edit_text(text, reply_markup=keyboard)
         except TelegramAPIError as exc:
             logger.info("Ro'yxatni tahrirlab bo'lmadi: %s", exc)
+
+
+# ---------------------------------------------------------------------------
+# Ommaviy xabar (broadcast) — faqat adminlar uchun
+# ---------------------------------------------------------------------------
+
+
+class BroadcastStates(StatesGroup):
+    """Ommaviy xabar yuborish FSM bosqichlari."""
+
+    content = State()
+    confirm = State()
+
+
+# `copy_message` bilan nusxalanishi mumkin bo'lgan xabar turlari. So'rovnoma
+# (poll) va xizmat xabarlari bu ro'yxatda yo'q — ular uchun tushunarli rad javobi.
+_BROADCAST_COPYABLE_ATTRS = (
+    "text",
+    "photo",
+    "video",
+    "animation",
+    "audio",
+    "document",
+    "sticker",
+    "voice",
+    "video_note",
+    "contact",
+    "location",
+    "venue",
+    "dice",
+)
+
+
+def _broadcast_cancel_keyboard() -> InlineKeyboardMarkup:
+    """Faqat bekor qilish tugmasi — xabar kutish bosqichi uchun."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="❌ Bekor qilish", callback_data="admin:broadcast:cancel"
+                )
+            ]
+        ]
+    )
+
+
+def _broadcast_confirm_keyboard(total: int) -> InlineKeyboardMarkup:
+    """Tasdiqlash menyusi; tugmada bazadagi foydalanuvchilar soni ko'rsatiladi."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=f"✅ Tasdiqlash va yuborish ({total} ta)",
+                    callback_data="admin:broadcast:send",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="❌ Bekor qilish", callback_data="admin:broadcast:cancel"
+                )
+            ],
+        ]
+    )
+
+
+def _count_users() -> int:
+    """Bazadagi foydalanuvchilar soni."""
+    with session_scope() as session:
+        return len(get_all_users(session))
+
+
+def _is_copyable(message: Message) -> bool:
+    """Xabar `copy_message` orqali nusxalanishi mumkinligini tekshiradi."""
+    return any(getattr(message, attr, None) for attr in _BROADCAST_COPYABLE_ATTRS)
+
+
+@router.callback_query(F.data == "admin:broadcast")
+async def admin_broadcast_start(callback: CallbackQuery, state: FSMContext) -> None:
+    """«📢 Hammaga xabar yuborish» — xabar kutish bosqichini boshlaydi."""
+    if callback.from_user is None or not _is_admin(callback.from_user.id):
+        await callback.answer()
+        return
+
+    await state.clear()
+    await state.set_state(BroadcastStates.content)
+    await callback.answer()
+    if isinstance(callback.message, Message):
+        await callback.message.answer(
+            "📢 <b>Hammaga xabar yuborish</b>\n\n"
+            "Foydalanuvchilarga tarqatiladigan xabarni yuboring:\n"
+            "• matn, rasm, video, GIF, stiker, voice yoki video-note;\n"
+            "• rasm/videoga caption qo'shsangiz ham bo'ladi.\n\n"
+            "Albom (bir nechta fayl) o'rniga bitta xabar yuboring.\n"
+            "Bekor qilish: /cancel yoki quyidagi tugma.",
+            reply_markup=_broadcast_cancel_keyboard(),
+        )
+
+
+@router.message(BroadcastStates.content)
+async def admin_broadcast_content(message: Message, state: FSMContext) -> None:
+    """Admin yuborgan xabarni saqlaydi va tasdiqlash menyusini ko'rsatadi."""
+    if message.from_user is None or not _is_admin(message.from_user.id):
+        return
+
+    # Albom bir necha alohida xabar sifatida keladi — ularni birlashtirib
+    # bo'lmaydi, shuning uchun bir marta tushunarli ogohlantirish beramiz.
+    if message.media_group_id:
+        data = await state.get_data()
+        group = str(message.media_group_id)
+        if data.get("album_group") != group:
+            await state.update_data(album_group=group)
+            await message.answer(
+                "⚠️ Albom (media group) qo'llab-quvvatlanmaydi.\n"
+                "Iltimos, bitta rasm/video/fayl yoki alohida matn yuboring.",
+                reply_markup=_broadcast_cancel_keyboard(),
+            )
+        return
+
+    if not _is_copyable(message):
+        await message.answer(
+            "⚠️ Bu turdagi xabarni tarqatib bo'lmaydi.\n"
+            "Matn, rasm, video, GIF, stiker, voice yoki video-note yuboring.",
+            reply_markup=_broadcast_cancel_keyboard(),
+        )
+        return
+
+    total = _count_users()
+    if total == 0:
+        await state.clear()
+        await message.answer(
+            "Bazada foydalanuvchi yo'q — yuborish uchun hech kim topilmadi.",
+            reply_markup=_admin_menu_keyboard(),
+        )
+        return
+
+    await state.update_data(
+        from_chat_id=message.chat.id,
+        message_id=message.message_id,
+        album_group=None,
+    )
+    await state.set_state(BroadcastStates.confirm)
+
+    await message.answer(
+        f"Xabar tayyor. Jami <b>{total}</b> ta foydalanuvchiga yuboriladi.\n"
+        "Quyidagi nusxani tekshirib, tasdiqlang:"
+    )
+    # Nusxa tasdiqlash tugmalari bilan birga yuboriladi (matn, media, stiker...).
+    try:
+        await bot.copy_message(
+            chat_id=message.chat.id,
+            from_chat_id=message.chat.id,
+            message_id=message.message_id,
+            reply_markup=_broadcast_confirm_keyboard(total),
+        )
+    except TelegramAPIError as exc:
+        # Masalan, himoyalangan kontentni nusxalab bo'lmaydi.
+        logger.info("Xabar nusxasini ko'rsatib bo'lmadi: %s", exc)
+        await state.clear()
+        await message.answer(
+            "⚠️ Bu xabarni nusxalab bo'lmadi, shuning uchun tarqatilmaydi.\n"
+            "Boshqa xabar bilan qayta urinib ko'ring.",
+            reply_markup=_admin_menu_keyboard(),
+        )
+
+
+@router.callback_query(F.data == "admin:broadcast:cancel")
+async def admin_broadcast_cancel(callback: CallbackQuery, state: FSMContext) -> None:
+    """Ommaviy xabar yuborishni bekor qiladi."""
+    if callback.from_user is None or not _is_admin(callback.from_user.id):
+        await callback.answer()
+        return
+
+    await state.clear()
+    await callback.answer("Bekor qilindi")
+    if isinstance(callback.message, Message):
+        try:
+            await callback.message.edit_reply_markup(reply_markup=None)
+        except TelegramAPIError as exc:
+            logger.info("Tasdiqlash tugmalarini olib tashlab bo'lmadi: %s", exc)
+        await callback.message.answer(
+            "❌ Ommaviy xabar bekor qilindi.", reply_markup=_admin_menu_keyboard()
+        )
+
+
+async def _broadcast_to_all(from_chat_id: int, message_id: int) -> tuple[int, int, int, int]:
+    """Xabarni bazadagi barcha foydalanuvchilarga nusxalaydi.
+
+    Qaytaradi: (jami, yuborildi, bloklagan, xatolik).
+    """
+    with session_scope() as session:
+        telegram_ids = [int(user.telegram_id) for user in get_all_users(session)]
+
+    total = len(telegram_ids)
+    sent = 0
+    blocked = 0
+    failed = 0
+
+    for index, tg_id in enumerate(telegram_ids):
+        if index:
+            # Telegram flood-limitiga tushmaslik uchun kichik pauza.
+            await asyncio.sleep(0.05)
+
+        attempts = 0
+        while True:
+            attempts += 1
+            try:
+                await bot.copy_message(
+                    chat_id=tg_id,
+                    from_chat_id=from_chat_id,
+                    message_id=message_id,
+                )
+                sent += 1
+                break
+            except TelegramRetryAfter as exc:
+                if attempts >= 3:
+                    failed += 1
+                    logger.warning(
+                        "Rate limitdan chiqmadi (ID %s): %s", tg_id, exc
+                    )
+                    break
+                wait_seconds = float(exc.retry_after or 1) + 1
+                logger.warning(
+                    "Telegram rate limit: %.0f soniya kutiladi (ID %s)",
+                    wait_seconds,
+                    tg_id,
+                )
+                await asyncio.sleep(wait_seconds)
+            except TelegramForbiddenError as exc:
+                # Botni bloklagan, o'chirilgan yoki botga yozmagan foydalanuvchi.
+                blocked += 1
+                logger.info("Xabar yuborilmadi (bloklangan, ID %s): %s", tg_id, exc)
+                break
+            except TelegramBadRequest as exc:
+                # Chat topilmadi / xabar nusxalanmadi.
+                failed += 1
+                logger.info("Xabar yuborilmadi (bad request, ID %s): %s", tg_id, exc)
+                break
+            except TelegramAPIError as exc:
+                failed += 1
+                logger.warning("Xabar yuborishda xatolik (ID %s): %s", tg_id, exc)
+                break
+
+    return total, sent, blocked, failed
+
+
+@router.callback_query(F.data == "admin:broadcast:send")
+async def admin_broadcast_send(callback: CallbackQuery, state: FSMContext) -> None:
+    """Tasdiqlangandan so'ng xabar barcha foydalanuvchilarga tarqatiladi."""
+    if callback.from_user is None or not _is_admin(callback.from_user.id):
+        await callback.answer()
+        return
+
+    data = await state.get_data()
+    from_chat_id = data.get("from_chat_id")
+    message_id = data.get("message_id")
+
+    if not isinstance(from_chat_id, int) or not isinstance(message_id, int):
+        await callback.answer("Xabar topilmadi — qaytadan boshlang", show_alert=True)
+        await state.clear()
+        return
+
+    # Bir marta bosilganda state tozalanadi — takroriy bosish ikkinchi marta
+    # tarqatmaydi.
+    await state.clear()
+    await callback.answer("Yuborish boshlandi")
+    if isinstance(callback.message, Message):
+        try:
+            await callback.message.edit_reply_markup(reply_markup=None)
+        except TelegramAPIError as exc:
+            logger.info("Tasdiqlash tugmalarini olib tashlab bo'lmadi: %s", exc)
+
+    admin = callback.from_user
+    logger.info(
+        "Admin %s (ID %s) ommaviy xabar tarqatishni boshladi",
+        admin.full_name,
+        admin.id,
+    )
+    status_message = await bot.send_message(
+        chat_id=admin.id, text="⏳ Xabar tarqatilmoqda, iltimos kuting..."
+    )
+
+    try:
+        total, sent, blocked, failed = await _broadcast_to_all(
+            from_chat_id, message_id
+        )
+    except Exception:  # admin har holda javob olishi kerak
+        logger.exception("Ommaviy xabar tarqatishda kutilmagan xatolik")
+        await bot.send_message(
+            chat_id=admin.id,
+            text="⚠️ Tarqatishda kutilmagan xatolik yuz berdi. "
+            "Batafsil ma'lumot server loglarida.",
+            reply_markup=_admin_menu_keyboard(),
+        )
+        return
+
+    logger.info(
+        "Ommaviy xabar yakunlandi: jami=%s, yuborildi=%s, bloklangan=%s, xatolik=%s",
+        total,
+        sent,
+        blocked,
+        failed,
+    )
+    report = (
+        "📊 <b>Ommaviy xabar yakunlandi</b>\n\n"
+        f"👥 Jami foydalanuvchi: <b>{total}</b>\n"
+        f"✅ Yuborildi: <b>{sent}</b>\n"
+        f"🚫 Bloklagan: <b>{blocked}</b>\n"
+        f"⚠️ Yetib bormadi (xatolik): <b>{failed}</b>\n\n"
+        f"Jami yetib bormagan: <b>{blocked + failed}</b>"
+    )
+    try:
+        await bot.edit_message_text(
+            chat_id=admin.id,
+            message_id=status_message.message_id,
+            text=report,
+            reply_markup=_admin_menu_keyboard(),
+        )
+    except TelegramAPIError as exc:
+        logger.info("Hisobotni tahrirlab bo'lmadi: %s", exc)
+        await bot.send_message(
+            chat_id=admin.id, text=report, reply_markup=_admin_menu_keyboard()
+        )
