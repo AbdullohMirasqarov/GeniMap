@@ -1107,6 +1107,11 @@
         friendRequestPending: false,
         locationPermission: "unknown",
         locationInFlight: false,
+        // Faol GPS kuzatuvi (watchPosition) identifikatori; null bo'lsa kuzatuv yo'q.
+        locationWatchId: null,
+        // Oxirgi olingan koordinata — 30s sikl faqat shuni serverga yuboradi.
+        lastCoords: null,
+        lastSentCoords: null,
         // Shu sessiyada geolokatsiya ruxsati so'ralganmi (sahifa yangilanganda saqlanadi).
         locationAsked: (function () {
           try {
@@ -2424,6 +2429,18 @@
         }
       }
 
+      function stopLocationWatch() {
+        if (state.locationWatchId === null) {
+          return;
+        }
+        try {
+          navigator.geolocation.clearWatch(state.locationWatchId);
+        } catch (error) {
+          /* jim o'tamiz */
+        }
+        state.locationWatchId = null;
+      }
+
       // manual=true faqat foydalanuvchi 📍 tugmasini bosganda: ruxsatni qayta so'rashga ruxsat beriladi
       function requestLocation(manual) {
         if (!state.token) {
@@ -2433,13 +2450,17 @@
           toastOnce("no-geo", "Qurilmangiz geolokatsiyani qo'llab-quvvatlamaydi 😕", "error");
           return;
         }
+        // Kuzatuv allaqachon ishlayapti — yangi ruxsat so'ramaymiz,
+        // faqat oxirgi ma'lum koordinatani yuboramiz.
+        if (state.locationWatchId !== null) {
+          if (manual) {
+            sendLastPosition();
+          }
+          return;
+        }
         // Ruxsat rad etilgan bo'lsa, avtomatik so'rov jim turadi;
         // faqat foydalanuvchi 📍 tugmasini bosganda qayta so'raymiz.
         if (state.locationPermission === "denied" && !manual) {
-          return;
-        }
-        // Oldingi GPS so'rovi hali tugamagan bo'lsa, ustma-ust so'rov yubormaymiz.
-        if (state.locationInFlight) {
           return;
         }
         // Sahifa yashirin bo'lsa avtomatik so'rov yubormaymiz.
@@ -2447,7 +2468,7 @@
           return;
         }
         // Avtomatik so'rovning qat'iy qoidasi:
-        //   * ruxsat aniq "granted" bo'lsa — jimgina yangilaymiz, hech narsa so'ramaymiz;
+        //   * ruxsat aniq "granted" bo'lsa — jimgina kuzatuvni boshlaymiz, hech narsa so'ramaymiz;
         //   * aks holda (denied/prompt/unknown) faqat sessiyadagi BIRINCHI urinish
         //     ruxsat oynasini ko'rsatishi mumkin — taymer, focus yoki visibilitychange
         //     hech qachon qayta so'ramaydi.
@@ -2466,24 +2487,25 @@
           markLocationAsked();
         }
 
-        state.locationInFlight = true;
-        navigator.geolocation.getCurrentPosition(
+        // Ruxsat bir marta so'raladi, keyin koordinata doimiy kuzatiladi.
+        // 30s sikl getCurrentPosition()ni qayta chaqirmaydi (telefonda ruxsat
+        // oynasi qayta ochilmaydi) — faqat oxirgi koordinatani yuboradi.
+        state.locationWatchId = navigator.geolocation.watchPosition(
           function (position) {
-            state.locationInFlight = false;
             applyLocationPermission("granted");
             handlePosition(position);
           },
           function (error) {
-            state.locationInFlight = false;
             if (error && error.code === 1) {
               applyLocationPermission("denied");
+              stopLocationWatch();
             }
             handleLocationError(error, manual);
           },
           {
             enableHighAccuracy: true,
             timeout: 12000,
-            maximumAge: manual ? 0 : 15000
+            maximumAge: 15000
           }
         );
       }
@@ -2493,9 +2515,11 @@
         requestLocation(true);
       }
 
-      async function handlePosition(position) {
+      function handlePosition(position) {
         var lat = position.coords.latitude;
         var lng = position.coords.longitude;
+
+        state.lastCoords = { lat: lat, lng: lng };
 
         setSelfMarker(lat, lng);
         if (state.me) {
@@ -2503,6 +2527,22 @@
           state.me.lng = lng;
         }
         refreshMyPlace();
+
+        // Birinchi koordinatani darhol yuboramiz; keyingi yangilanishlar 30s siklida.
+        if (!state.lastSentCoords) {
+          sendPosition(lat, lng);
+        }
+      }
+
+      function sendLastPosition() {
+        if (!state.lastCoords) {
+          return;
+        }
+        sendPosition(state.lastCoords.lat, state.lastCoords.lng);
+      }
+
+      async function sendPosition(lat, lng) {
+        state.lastSentCoords = { lat: lat, lng: lng };
 
         try {
           var response = await apiFetch(API.updateLocation, {
@@ -4881,9 +4921,9 @@
         refreshAds();
         refreshReferral();
 
-        // Ruxsat berilgan bo'lsa har 30 soniyada jimgina yangilanadi,
-        // aks holda requestLocation ruxsat so'ramasdan jim turadi.
-        state.timers.push(window.setInterval(requestLocation, 30000));
+        // Har 30 soniyada geolokatsiya qayta so'ralmaydi — faqat kuzatuvdagi
+        // oxirgi koordinata serverga yuboriladi. Kuzatuv yo'q bo'lsa jim turadi.
+        state.timers.push(window.setInterval(sendLastPosition, 30000));
         state.timers.push(window.setInterval(refreshUsers, 15000));
         state.timers.push(window.setInterval(refreshRequests, 20000));
       }
