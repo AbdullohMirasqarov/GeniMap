@@ -1107,10 +1107,6 @@
         friendRequestPending: false,
         locationPermission: "unknown",
         locationInFlight: false,
-        locationManager: null,
-        locationWatchId: null,
-        locationWatchStarted: false,
-        locationLastSentAt: 0,
         // Shu sessiyada geolokatsiya ruxsati so'ralganmi (sahifa yangilanganda saqlanadi).
         locationAsked: (function () {
           try {
@@ -2399,30 +2395,6 @@
       }
 
       function syncLocationPermission() {
-        if (tg && tg.LocationManager && typeof tg.isVersionAtLeast === "function" &&
-            tg.isVersionAtLeast("8.0")) {
-          var manager = tg.LocationManager;
-          state.locationManager = manager;
-          return new Promise(function (resolve) {
-            function updated() {
-              applyLocationPermission(manager.isAccessGranted ? "granted" :
-                (manager.isAccessRequested ? "denied" : "unknown"));
-              if (!manager.isAccessGranted) { showLocateButton(); }
-            }
-            tg.onEvent("locationManagerUpdated", updated);
-            if (manager.isInited) {
-              updated();
-              resolve();
-            } else {
-              var timeout = window.setTimeout(resolve, 5000);
-              manager.init(function () {
-                window.clearTimeout(timeout);
-                updated();
-                resolve();
-              });
-            }
-          });
-        }
         if (!navigator.permissions || typeof navigator.permissions.query !== "function") {
           return Promise.resolve();
         }
@@ -2430,22 +2402,13 @@
           applyLocationPermission(status.state);
           status.onchange = function () {
             applyLocationPermission(status.state);
-            if (status.state !== "granted") {
-              stopLocationWatch();
-              showLocateButton();
+            if (status.state === "granted") {
+              requestLocation();
             }
           };
         }).catch(function () {
-          /* Permissions API is optional in older WebViews. */
+          /* Permissions API ba'zi WebView'larda yo'q — jim o'tamiz */
         });
-      }
-
-      function stopLocationWatch() {
-        if (state.locationWatchId !== null) {
-          navigator.geolocation.clearWatch(state.locationWatchId);
-          state.locationWatchId = null;
-        }
-        // Only an explicit tap may restart a stopped watch.
       }
 
       // Sessiyada bir marta ruxsat so'ralganini belgilaymiz (sahifa yangilanganda ham saqlanadi).
@@ -2461,87 +2424,72 @@
         }
       }
 
-      // Timers never retry a permission prompt; the locate button can retry explicitly.
+      // manual=true faqat foydalanuvchi 📍 tugmasini bosganda: ruxsatni qayta so'rashga ruxsat beriladi
       function requestLocation(manual) {
-        manual = manual === true;
-        if (!state.token || state.locationInFlight || (!manual && document.hidden)) {
+        if (!state.token) {
           return;
         }
-        var manager = state.locationManager;
-        if (manager) {
-          if (!manager.isInited || !manager.isLocationAvailable) {
-            showLocateButton();
-            if (manual) { handleLocationError({ code: 2 }, true); }
-            return;
-          }
-          if (!manager.isAccessGranted) {
-            showLocateButton();
-            if (manager.isAccessRequested) {
-              if (manual) { manager.openSettings(); }
-              return;
-            }
-            if (!manual && state.locationAsked) { return; }
-          }
-          markLocationAsked();
-          state.locationInFlight = true;
-          try {
-            manager.getLocation(function (location) {
-              state.locationInFlight = false;
-              applyLocationPermission(manager.isAccessGranted ? "granted" :
-                (manager.isAccessRequested ? "denied" : "unknown"));
-              if (location) {
-                handlePosition({ coords: location });
-              } else {
-                showLocateButton();
-                handleLocationError({ code: manager.isAccessGranted ? 2 : 1 }, manual);
-              }
-            });
-          } catch (error) {
-            state.locationInFlight = false;
-            showLocateButton();
-            handleLocationError({ code: 2 }, manual);
-          }
-          return;
-        }
-
-        // Older Telegram clients keep one browser watch instead of polling GPS.
         if (!navigator.geolocation) {
           toastOnce("no-geo", "Qurilmangiz geolokatsiyani qo'llab-quvvatlamaydi 😕", "error");
           return;
         }
-        if (state.locationWatchId !== null) { return; }
-        if (!manual && (state.locationWatchStarted || state.locationPermission === "denied" ||
-            (state.locationAsked && state.locationPermission !== "granted"))) {
-          showLocateButton();
+        // Ruxsat rad etilgan bo'lsa, avtomatik so'rov jim turadi;
+        // faqat foydalanuvchi 📍 tugmasini bosganda qayta so'raymiz.
+        if (state.locationPermission === "denied" && !manual) {
           return;
         }
-        markLocationAsked();
-        state.locationWatchStarted = true;
-        state.locationLastSentAt = 0;
-        try {
-          state.locationWatchId = navigator.geolocation.watchPosition(function (position) {
+        // Oldingi GPS so'rovi hali tugamagan bo'lsa, ustma-ust so'rov yubormaymiz.
+        if (state.locationInFlight) {
+          return;
+        }
+        // Sahifa yashirin bo'lsa avtomatik so'rov yubormaymiz.
+        if (!manual && document.hidden) {
+          return;
+        }
+        // Avtomatik so'rovning qat'iy qoidasi:
+        //   * ruxsat aniq "granted" bo'lsa — jimgina yangilaymiz, hech narsa so'ramaymiz;
+        //   * aks holda (denied/prompt/unknown) faqat sessiyadagi BIRINCHI urinish
+        //     ruxsat oynasini ko'rsatishi mumkin — taymer, focus yoki visibilitychange
+        //     hech qachon qayta so'ramaydi.
+        if (!manual && state.locationPermission !== "granted") {
+          if (state.locationAsked) {
+            return;
+          }
+          markLocationAsked();
+        }
+        if (manual) {
+          // Qo'lda urinishda avvalgi "denied" holatini tozalaymiz.
+          if (state.locationPermission !== "granted") {
+            state.locationPermission = "unknown";
+          }
+          // Qo'lda urinishdan keyin avtomatik so'rovlar ruxsat so'ramaydi.
+          markLocationAsked();
+        }
+
+        state.locationInFlight = true;
+        navigator.geolocation.getCurrentPosition(
+          function (position) {
+            state.locationInFlight = false;
             applyLocationPermission("granted");
-            if (document.hidden || (state.locationLastSentAt &&
-                Date.now() - state.locationLastSentAt < 30000)) { return; }
-            state.locationLastSentAt = Date.now();
             handlePosition(position);
-          }, function (error) {
+          },
+          function (error) {
+            state.locationInFlight = false;
             if (error && error.code === 1) {
-              stopLocationWatch();
               applyLocationPermission("denied");
             }
-            showLocateButton();
             handleLocationError(error, manual);
-          }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 });
-        } catch (error) {
-          showLocateButton();
-          handleLocationError({ code: 2 }, manual);
-        }
+          },
+          {
+            enableHighAccuracy: true,
+            timeout: 12000,
+            maximumAge: manual ? 0 : 15000
+          }
+        );
       }
 
       function handleLocateButton() {
         haptic("light");
-        if (!state.locationManager) { stopLocationWatch(); }
         requestLocation(true);
       }
 
