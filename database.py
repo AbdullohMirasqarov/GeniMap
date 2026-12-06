@@ -37,6 +37,7 @@ from sqlalchemy import (
     text,
     true,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 # Modul alohida import qilinganda ham `.env` o'qilishi uchun.
@@ -63,6 +64,49 @@ EXCEPTION_MODES = (EXCEPTION_NEVER_SHARE, EXCEPTION_ALWAYS_SHARE)
 REFERRAL_PREFIX = "inv_"
 PIONEER_REFERRAL_THRESHOLD = 3
 PIONEER_VIBE_HOURS = 48
+
+# Doiralar (Circles): har bir foydalanuvchi uchun shaxsiy guruhlar.
+CIRCLE_KIND_FAMILY = "family"
+CIRCLE_KIND_FRIENDS = "friends"
+CIRCLE_KIND_PUBLIC = "public"
+CIRCLE_KIND_CUSTOM = "custom"
+CIRCLE_KINDS = (
+    CIRCLE_KIND_FAMILY,
+    CIRCLE_KIND_FRIENDS,
+    CIRCLE_KIND_PUBLIC,
+    CIRCLE_KIND_CUSTOM,
+)
+
+# A'zolik holatlari: taklif yuborilgan, tasdiqlangan yoki rad etilgan.
+CIRCLE_MEMBER_PENDING = "pending"
+CIRCLE_MEMBER_ACCEPTED = "accepted"
+CIRCLE_MEMBER_DECLINED = "declined"
+CIRCLE_MEMBER_STATUSES = (
+    CIRCLE_MEMBER_PENDING,
+    CIRCLE_MEMBER_ACCEPTED,
+    CIRCLE_MEMBER_DECLINED,
+)
+
+CIRCLE_NAME_MAX = 40
+CIRCLE_EMOJI_MAX = 8
+CIRCLE_MAX_CUSTOM = 12
+CIRCLE_MAX_MEMBERS = 200
+
+# Sukut bo'yicha yaratiladigan doiralar: ikkita oddiy doira + ixtiyoriy
+# «Ommaviy» rejimi. Ommaviy rejimda ulashish sukut bo'yicha O'CHIQ —
+# begonalar foydalanuvchini faqat o'zi yoqqandan keyin ko'radi.
+DEFAULT_CIRCLE_SPECS = (
+    ("Oila", "🏠", CIRCLE_KIND_FAMILY),
+    ("Do'stlar", "🤝", CIRCLE_KIND_FRIENDS),
+    ("Ommaviy", "🌐", CIRCLE_KIND_PUBLIC),
+)
+
+_CIRCLE_KIND_ORDER = {
+    CIRCLE_KIND_FAMILY: 0,
+    CIRCLE_KIND_FRIENDS: 1,
+    CIRCLE_KIND_CUSTOM: 2,
+    CIRCLE_KIND_PUBLIC: 3,
+}
 
 # Telegram ID'lar 52 bitga sig'adi. Bundan katta qiymat BIGINT ustuniga sig'maydi
 # va so'rovni 500 xatosi bilan yiqitardi (masalan `start=inv_999999999999999999999`).
@@ -315,6 +359,104 @@ class VibeLog(Base):
 
     def __repr__(self) -> str:  # pragma: no cover - faqat debug uchun
         return f"<VibeLog user_id={self.user_id} vibe={self.vibe_text!r}>"
+
+
+class Circle(Base):
+    """Foydalanuvchining shaxsiy doirasi (Oila, Do'stlar, custom, Ommaviy).
+
+    Har bir doira faqat o'z egasiga tegishli: `owner_id` — Telegram ID.
+    `kind` doiraning turini bildiradi (filtrlash mantiqi shunga tayanadi):
+    - `family` — taklif qabul qilgan a'zolar;
+    - `friends` — do'stlar + taklif qabul qilgan a'zolar;
+    - `public` — «Ommaviy» rejim (a'zolik yo'q, `is_sharing_enabled` bilan
+      boshqariladi va sukut bo'yicha o'chiq);
+    - `custom` — foydalanuvchi yaratgan doira.
+
+    `is_sharing_enabled` — shu doirada joylashuvni ulashish yoqilganini
+    bildiradi. `is_public_mode` — `public` turi uchun qulay bayroq.
+    """
+
+    __tablename__ = "circles"
+    __table_args__ = (
+        UniqueConstraint("owner_id", "kind", "name", name="uq_circles_owner_kind_name"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner_id: Mapped[int] = mapped_column(BigInteger, index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(CIRCLE_NAME_MAX), nullable=False)
+    emoji: Mapped[str] = mapped_column(
+        String(CIRCLE_EMOJI_MAX), nullable=False, default="", server_default=""
+    )
+    kind: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default=CIRCLE_KIND_CUSTOM,
+        server_default=CIRCLE_KIND_CUSTOM,
+    )
+    is_default: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    is_public_mode: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    is_sharing_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+    def __repr__(self) -> str:  # pragma: no cover - faqat debug uchun
+        return (
+            f"<Circle id={self.id} owner={self.owner_id} name={self.name!r} "
+            f"kind={self.kind!r}>"
+        )
+
+
+class CircleMember(Base):
+    """Doira a'zoligi: taklif, tasdiqlash va rad etish holati.
+
+    `user_id` — taklif qilingan foydalanuvchi (Telegram ID), `invited_by` —
+    taklifni yuborgan foydalanuvchi. A'zo faqat `accepted` bo'lganda xaritada
+    shu doirada ko'rinadi.
+    """
+
+    __tablename__ = "circle_members"
+    __table_args__ = (
+        UniqueConstraint("circle_id", "user_id", name="uq_circle_members_pair"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    circle_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("circles.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    user_id: Mapped[int] = mapped_column(BigInteger, index=True, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default=CIRCLE_MEMBER_PENDING,
+        server_default=CIRCLE_MEMBER_PENDING,
+    )
+    invited_by: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+    responded_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    def __repr__(self) -> str:  # pragma: no cover - faqat debug uchun
+        return (
+            f"<CircleMember circle={self.circle_id} user={self.user_id} "
+            f"status={self.status!r}>"
+        )
 
 
 def _ensure_users_visibility_column() -> None:
@@ -1215,3 +1357,504 @@ def get_visible_users(session: Session, viewer: User) -> list[User]:
             visible.append(target)
 
     return visible
+
+
+# ---------------------------------------------------------------------------
+# Doiralar (Circles) — shaxsiy guruhlar, takliflar va rejim filtrlari
+# ---------------------------------------------------------------------------
+
+
+def _clean_circle_name(raw: str) -> str:
+    """Doira nomini tozalaydi va uzunligini tekshiradi."""
+    name = " ".join(str(raw or "").split())
+    if not name:
+        raise ValueError("Doira nomi bo'sh bo'lmasin")
+    if len(name) > CIRCLE_NAME_MAX:
+        raise ValueError(f"Doira nomi {CIRCLE_NAME_MAX} belgidan oshmasin")
+    return name
+
+
+def _clean_circle_emoji(raw: Optional[str]) -> str:
+    """Emoji maydonini tozalaydi: bo'sh bo'lsa yulduzcha, 8 belgidan oshmasin."""
+    emoji = str(raw or "").strip()
+    if not emoji:
+        emoji = "⭐"
+    if len(emoji) > CIRCLE_EMOJI_MAX:
+        raise ValueError(f"Emoji {CIRCLE_EMOJI_MAX} belgidan oshmasin")
+    return emoji
+
+
+def get_owned_circles(session: Session, owner_id: int) -> list[Circle]:
+    """Foydalanuvchining doiralarini UI tartibida qaytaradi.
+
+    Tartib: Oila → Do'stlar → custom doiralar → Ommaviy.
+    """
+    rows = session.scalars(
+        select(Circle).where(Circle.owner_id == int(owner_id))
+    ).all()
+    return sorted(
+        rows,
+        key=lambda item: (_CIRCLE_KIND_ORDER.get(item.kind, 2), int(item.id or 0)),
+    )
+
+
+def get_circle(session: Session, circle_id: int) -> Optional[Circle]:
+    """ID bo'yicha doirani qaytaradi (topilmasa None)."""
+    return session.get(Circle, int(circle_id))
+
+
+def get_owner_public_circle(session: Session, owner_id: int) -> Optional[Circle]:
+    """Foydalanuvchining «Ommaviy» rejim doirasini qaytaradi."""
+    return session.scalar(
+        select(Circle).where(
+            Circle.owner_id == int(owner_id),
+            Circle.kind == CIRCLE_KIND_PUBLIC,
+        )
+    )
+
+
+def ensure_default_circles(session: Session, owner_id: int) -> list[Circle]:
+    """Sukut doiralarni (Oila, Do'stlar, Ommaviy) bir marta yaratadi.
+
+    Funksiya idempotent: mavjud doiralar tegilmaydi. Parallel so'rovlarda
+    unique constraint xatosi jim yutiladi va ro'yxat qayta o'qiladi.
+    """
+    owner_id = int(owner_id)
+    existing = {circle.kind for circle in get_owned_circles(session, owner_id)}
+    created = False
+    for name, emoji, kind in DEFAULT_CIRCLE_SPECS:
+        if kind in existing:
+            continue
+        session.add(
+            Circle(
+                owner_id=owner_id,
+                name=name,
+                emoji=emoji,
+                kind=kind,
+                is_default=kind != CIRCLE_KIND_PUBLIC,
+                is_public_mode=kind == CIRCLE_KIND_PUBLIC,
+                # Ommaviy rejim faqat foydalanuvchi yoqsa faol bo'ladi.
+                is_sharing_enabled=kind != CIRCLE_KIND_PUBLIC,
+            )
+        )
+        created = True
+
+    if created:
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+
+    return get_owned_circles(session, owner_id)
+
+
+def create_circle(
+    session: Session, owner_id: int, *, name: str, emoji: Optional[str] = None
+) -> Circle:
+    """Yangi custom doira yaratadi (limit va validatsiya bilan)."""
+    owner_id = int(owner_id)
+    ensure_default_circles(session, owner_id)
+
+    custom_count = int(
+        session.scalar(
+            select(func.count(Circle.id)).where(
+                Circle.owner_id == owner_id,
+                Circle.kind == CIRCLE_KIND_CUSTOM,
+            )
+        )
+        or 0
+    )
+    if custom_count >= CIRCLE_MAX_CUSTOM:
+        raise ValueError(f"Ko'pi bilan {CIRCLE_MAX_CUSTOM} ta custom doira yaratish mumkin")
+
+    circle = Circle(
+        owner_id=owner_id,
+        name=_clean_circle_name(name),
+        emoji=_clean_circle_emoji(emoji),
+        kind=CIRCLE_KIND_CUSTOM,
+        is_default=False,
+        is_public_mode=False,
+        is_sharing_enabled=True,
+    )
+    session.add(circle)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise ValueError("Bu nom bilan doira allaqachon mavjud") from exc
+    session.refresh(circle)
+    return circle
+
+
+def update_circle(
+    session: Session,
+    circle: Circle,
+    *,
+    name: Optional[str] = None,
+    emoji: Optional[str] = None,
+    is_sharing_enabled: Optional[bool] = None,
+) -> Circle:
+    """Doirani yangilaydi: nom/emoji faqat custom doiralarda, ulashish hammada."""
+    if name is not None or emoji is not None:
+        if circle.is_default or circle.is_public_mode:
+            raise ValueError("Sukut doiralarning nomi va emojisi o'zgartirilmaydi")
+
+    if name is not None:
+        circle.name = _clean_circle_name(name)
+    if emoji is not None:
+        circle.emoji = _clean_circle_emoji(emoji)
+    if is_sharing_enabled is not None:
+        circle.is_sharing_enabled = bool(is_sharing_enabled)
+
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise ValueError("Bu nom bilan doira allaqachon mavjud") from exc
+    session.refresh(circle)
+    return circle
+
+
+def delete_circle(session: Session, circle: Circle) -> bool:
+    """Custom doirani a'zolari bilan birga o'chiradi (sukut doiralar himoyalangan)."""
+    if circle.is_default or circle.is_public_mode or circle.kind != CIRCLE_KIND_CUSTOM:
+        raise ValueError("Faqat o'zingiz yaratgan doirani o'chirish mumkin")
+
+    session.query(CircleMember).filter(CircleMember.circle_id == circle.id).delete(
+        synchronize_session=False
+    )
+    session.delete(circle)
+    session.commit()
+    return True
+
+
+def get_circle_member_rows(
+    session: Session, circle_id: int, status: Optional[str] = None
+) -> list[CircleMember]:
+    """Doira a'zolik yozuvlarini (ixtiyoriy holat bo'yicha) qaytaradi."""
+    query = select(CircleMember).where(CircleMember.circle_id == int(circle_id))
+    if status is not None:
+        query = query.where(CircleMember.status == status)
+    return list(session.scalars(query.order_by(CircleMember.id.asc())).all())
+
+
+def find_user_by_username(session: Session, username: str) -> Optional[User]:
+    """@username bo'yicha foydalanuvchini topadi (registrga sezgir emas)."""
+    handle = str(username or "").strip().lstrip("@").strip().lower()
+    if not handle:
+        return None
+    return session.scalar(
+        select(User).where(func.lower(User.username) == handle)
+    )
+
+
+def get_circle_member_counts(
+    session: Session, circle_ids: list[int], status: str = CIRCLE_MEMBER_ACCEPTED
+) -> dict[int, int]:
+    """Bir nechta doira uchun a'zolar sonini bitta so'rovda qaytaradi."""
+    ids = [int(item) for item in circle_ids]
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(CircleMember.circle_id, func.count(CircleMember.id))
+        .where(
+            CircleMember.circle_id.in_(ids),
+            CircleMember.status == status,
+        )
+        .group_by(CircleMember.circle_id)
+    ).all()
+    return {int(row[0]): int(row[1] or 0) for row in rows}
+
+
+def get_circle_member_ids(
+    session: Session, circle_id: int, status: str = CIRCLE_MEMBER_ACCEPTED
+) -> set[int]:
+    """Doiraning (sukut bo'yicha tasdiqlangan) a'zolari Telegram ID'lari."""
+    rows = session.scalars(
+        select(CircleMember.user_id).where(
+            CircleMember.circle_id == int(circle_id),
+            CircleMember.status == status,
+        )
+    ).all()
+    return {int(row) for row in rows}
+
+
+def get_circle_member_users(
+    session: Session, circle_id: int, status: str = CIRCLE_MEMBER_ACCEPTED
+) -> list[User]:
+    """Doira a'zolarini `User` obyektlari sifatida (ism bo'yicha) qaytaradi."""
+    rows = session.scalars(
+        select(User)
+        .join(CircleMember, CircleMember.user_id == User.telegram_id)
+        .where(
+            CircleMember.circle_id == int(circle_id),
+            CircleMember.status == status,
+        )
+        .order_by(User.full_name.asc())
+    ).all()
+    return list(rows)
+
+
+def get_circle_membership(
+    session: Session, circle_id: int, user_id: int
+) -> Optional[CircleMember]:
+    """Bitta doira va foydalanuvchi uchun a'zolik yozuvini qaytaradi."""
+    return session.scalar(
+        select(CircleMember).where(
+            CircleMember.circle_id == int(circle_id),
+            CircleMember.user_id == int(user_id),
+        )
+    )
+
+
+def invite_to_circle(
+    session: Session, circle: Circle, inviter_id: int, target_id: int
+) -> tuple[CircleMember, str]:
+    """Doiraga taklif yozuvini yaratadi yoki mavjudini yangilaydi.
+
+    Qaytaradi: `(yozuv, holat)` — holat `created`, `resent`, `already_member`
+    yoki `reactivated` bo'ladi. Taklif faqat qabul qilingandan keyin a'zolik
+    hisoblanadi.
+    """
+    inviter_id = int(inviter_id)
+    target_id = int(target_id)
+    if target_id == inviter_id or target_id == int(circle.owner_id):
+        raise ValueError("O'zingizni yoki doira egasini taklif qilib bo'lmaydi")
+    if circle.is_public_mode:
+        raise ValueError("«Ommaviy» rejimga a'zo taklif qilinmaydi — uni yoqish kifoya")
+
+    existing = get_circle_membership(session, circle.id, target_id)
+    if existing is not None:
+        if existing.status == CIRCLE_MEMBER_ACCEPTED:
+            return existing, "already_member"
+        if existing.status == CIRCLE_MEMBER_PENDING:
+            existing.invited_by = inviter_id
+            session.commit()
+            session.refresh(existing)
+            return existing, "resent"
+        existing.status = CIRCLE_MEMBER_PENDING
+        existing.invited_by = inviter_id
+        existing.responded_at = None
+        session.commit()
+        session.refresh(existing)
+        return existing, "reactivated"
+
+    member_count = int(
+        session.scalar(
+            select(func.count(CircleMember.id)).where(
+                CircleMember.circle_id == int(circle.id),
+                CircleMember.status.in_(
+                    (CIRCLE_MEMBER_PENDING, CIRCLE_MEMBER_ACCEPTED)
+                ),
+            )
+        )
+        or 0
+    )
+    if member_count >= CIRCLE_MAX_MEMBERS:
+        raise ValueError(f"Doirada ko'pi bilan {CIRCLE_MAX_MEMBERS} ta a'zo bo'lishi mumkin")
+
+    member = CircleMember(
+        circle_id=int(circle.id),
+        user_id=target_id,
+        status=CIRCLE_MEMBER_PENDING,
+        invited_by=inviter_id,
+    )
+    session.add(member)
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        member = get_circle_membership(session, circle.id, target_id)
+        if member is None:
+            raise
+        return member, "resent"
+    session.refresh(member)
+    return member, "created"
+
+
+def respond_to_circle_invitation(
+    session: Session, circle_id: int, user_id: int, accept: bool
+) -> Optional[CircleMember]:
+    """Taklifni qabul qiladi yoki rad etadi.
+
+    Faqat `pending` yozuv ustida ishlaydi. Qabul qilinganda a'zolik ikki
+    tomonlama bo'ladi: taklif qiluvchi (doira egasi) ham javob beruvchining
+    shu turdagi doirasiga `accepted` a'zo sifatida qo'shiladi. Shu tufayli
+    «Oila» kabi doiralar ikkala tomonda ham bir xil ko'rinadi.
+
+    Qaytaradi: yangilangan yozuv yoki taklif topilmasa `None`.
+    """
+    member = get_circle_membership(session, circle_id, user_id)
+    if member is None or member.status != CIRCLE_MEMBER_PENDING:
+        return None
+
+    member.status = CIRCLE_MEMBER_ACCEPTED if accept else CIRCLE_MEMBER_DECLINED
+    member.responded_at = utcnow()
+
+    if accept:
+        circle = session.get(Circle, int(circle_id))
+        if circle is not None:
+            # Javob beruvchining sukut doiralari mavjudligini ta'minlaymiz.
+            ensure_default_circles(session, int(user_id))
+            conditions = [
+                Circle.owner_id == int(user_id),
+                Circle.kind == circle.kind,
+            ]
+            if circle.kind == CIRCLE_KIND_CUSTOM:
+                conditions.append(Circle.name == circle.name)
+            counterpart = session.scalar(select(Circle).where(*conditions))
+
+            if counterpart is not None and int(counterpart.id) != int(circle.id):
+                reverse = get_circle_membership(
+                    session, counterpart.id, int(circle.owner_id)
+                )
+                if reverse is None:
+                    session.add(
+                        CircleMember(
+                            circle_id=int(counterpart.id),
+                            user_id=int(circle.owner_id),
+                            status=CIRCLE_MEMBER_ACCEPTED,
+                            invited_by=int(user_id),
+                            responded_at=utcnow(),
+                        )
+                    )
+                elif reverse.status != CIRCLE_MEMBER_ACCEPTED:
+                    reverse.status = CIRCLE_MEMBER_ACCEPTED
+                    reverse.responded_at = utcnow()
+
+    session.commit()
+    session.refresh(member)
+    return member
+
+
+def remove_circle_member(session: Session, circle_id: int, user_id: int) -> bool:
+    """A'zoni (yoki kutilayotgan taklifni) doiradan o'chiradi."""
+    member = get_circle_membership(session, circle_id, user_id)
+    if member is None:
+        return False
+    session.delete(member)
+    session.commit()
+    return True
+
+
+def get_pending_circle_invitations(
+    session: Session, user_id: int
+) -> list[tuple[CircleMember, Circle, User]]:
+    """Foydalanuvchiga kelgan, hali javob berilmagan doira takliflari."""
+    rows = session.execute(
+        select(CircleMember, Circle, User)
+        .join(Circle, Circle.id == CircleMember.circle_id)
+        .join(User, User.telegram_id == Circle.owner_id)
+        .where(
+            CircleMember.user_id == int(user_id),
+            CircleMember.status == CIRCLE_MEMBER_PENDING,
+        )
+        .order_by(CircleMember.created_at.desc(), CircleMember.id.desc())
+    ).all()
+    return [(row[0], row[1], row[2]) for row in rows]
+
+
+def get_public_share_ids(session: Session) -> set[int]:
+    """«Ommaviy» rejimda ulashishni yoqqan foydalanuvchilar Telegram ID'lari."""
+    rows = session.scalars(
+        select(Circle.owner_id).where(
+            Circle.kind == CIRCLE_KIND_PUBLIC,
+            Circle.is_sharing_enabled.is_(True),
+        )
+    ).all()
+    return {int(row) for row in rows}
+
+
+def get_circle_share_flags(
+    session: Session, viewer_id: int, target_ids: list[int]
+) -> dict[int, bool]:
+    """Nishonlar joriy foydalanuvchi bilan qaysi doiralar orqali ulashayotganini hisoblaydi.
+
+    Qaytaradi: faqat cheklov qo'yilgan nishonlar uchun `{telegram_id: bool}`.
+    Ro'yxatda yo'q nishon — o'z doiralari orqali bog'lanmagan, ya'ni unga
+    doira darajasidagi cheklov qo'llanmaydi (asosiy visibility qoidalari ishlaydi).
+
+    Mantiq: nishonning joriy foydalanuvchiga tegishli doiralari ichida
+    kamida bittasi ulashishni yoqqan bo'lsa — ko'rinadi. `friends` turi
+    do'stlarga, `public` turi hammaga ta'sir qiladi.
+    """
+    viewer_id = int(viewer_id)
+    ids = [int(item) for item in target_ids if int(item) != viewer_id]
+    if not ids:
+        return {}
+
+    rows = session.execute(
+        select(Circle.id, Circle.owner_id, Circle.kind, Circle.is_sharing_enabled).where(
+            Circle.owner_id.in_(ids)
+        )
+    ).all()
+    if not rows:
+        return {}
+
+    circle_ids = [int(row[0]) for row in rows]
+    member_circle_ids = {
+        int(value)
+        for value in session.scalars(
+            select(CircleMember.circle_id).where(
+                CircleMember.user_id == viewer_id,
+                CircleMember.status == CIRCLE_MEMBER_ACCEPTED,
+                CircleMember.circle_id.in_(circle_ids),
+            )
+        ).all()
+    }
+    friend_ids = get_friend_ids(session, viewer_id)
+
+    relevant: set[int] = set()
+    allowed: dict[int, bool] = {}
+    for circle_id, owner_id, kind, sharing in rows:
+        owner_id = int(owner_id)
+        is_relevant = (
+            kind == CIRCLE_KIND_PUBLIC
+            or (kind == CIRCLE_KIND_FRIENDS and owner_id in friend_ids)
+            or int(circle_id) in member_circle_ids
+        )
+        if not is_relevant:
+            continue
+        relevant.add(owner_id)
+        allowed[owner_id] = bool(allowed.get(owner_id)) or bool(sharing)
+
+    return {owner_id: allowed.get(owner_id, False) for owner_id in relevant}
+
+
+def filter_users_for_circle(
+    session: Session, viewer: User, users: list[User], circle: Circle
+) -> list[User]:
+    """Xarita foydalanuvchilarini aktiv doira/rejimga mos filtrlaydi.
+
+    - `Ommaviy`: faqat ommaviy ulashishni yoqqanlar (o'zi doim ko'rinadi);
+    - `Do'stlar`: do'stlar + doiradagi tasdiqlangan a'zolar;
+    - `Oila`/custom: faqat doiradagi tasdiqlangan a'zolar.
+
+    Qo'shimcha: nishonning shu doiradagi ulashishi o'chirilgan bo'lsa,
+    u ro'yxatdan chiqariladi (`is_sharing_enabled`).
+    """
+    viewer_id = int(viewer.telegram_id)
+
+    if circle.is_public_mode:
+        public_ids = get_public_share_ids(session)
+
+        def is_allowed(telegram_id: int) -> bool:
+            return telegram_id == viewer_id or telegram_id in public_ids
+
+    else:
+        member_ids = get_circle_member_ids(session, circle.id)
+        if circle.kind == CIRCLE_KIND_FRIENDS:
+            member_ids = member_ids | get_friend_ids(session, viewer_id)
+
+        def is_allowed(telegram_id: int) -> bool:
+            return telegram_id == viewer_id or telegram_id in member_ids
+
+    target_ids = [item.telegram_id for item in users if item.telegram_id != viewer_id]
+    share_flags = get_circle_share_flags(session, viewer_id, target_ids)
+
+    return [
+        item
+        for item in users
+        if is_allowed(int(item.telegram_id))
+        and share_flags.get(int(item.telegram_id), True)
+    ]

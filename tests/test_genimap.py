@@ -23,6 +23,7 @@ import unittest
 import urllib.parse
 from datetime import timedelta
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -471,6 +472,315 @@ class VibeDurationTests(GeniMapTestBase):
             headers=self.headers(3401),
         )
         self.assertEqual(response.status_code, 422, response.text)
+
+
+class CircleTests(GeniMapTestBase):
+    """Doiralar: default'lar, custom doiralar, taklif oqimi va ommaviy rejim."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        # Bot xabari test paytida haqiqiy Telegram API'ga chiqmasin.
+        self.bot_patch = patch("main.send_circle_invite", new=AsyncMock(return_value=True))
+        self.bot_patch.start()
+
+    def tearDown(self) -> None:
+        self.bot_patch.stop()
+        super().tearDown()
+
+    # ------------------------------------------------------------------ helpers
+
+    def circles(self, telegram_id: int) -> dict:
+        response = self.client.get("/circles", headers=self.headers(telegram_id))
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def circle_of(self, telegram_id: int, kind: str) -> dict:
+        return next(
+            item for item in self.circles(telegram_id)["circles"] if item["kind"] == kind
+        )
+
+    def circle_visible_ids(self, telegram_id: int, circle_id: int) -> list[int]:
+        response = self.client.get(
+            f"/get_users?circle_id={circle_id}", headers=self.headers(telegram_id)
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        return [item["telegram_id"] for item in response.json()["users"]]
+
+    def invite(self, owner_id: int, circle_id: int, **body):
+        return self.client.post(
+            f"/circles/{circle_id}/invite",
+            json=body,
+            headers=self.headers(owner_id),
+        )
+
+    # -------------------------------------------------------------------- tests
+
+    def test_default_circles_are_created_once(self):
+        self.make_user(4001, "Ali")
+
+        state = self.circles(4001)
+        self.assertEqual([item["kind"] for item in state["circles"]], ["family", "friends", "public"])
+        self.assertEqual([item["emoji"] for item in state["circles"]], ["🏠", "🤝", "🌐"])
+        self.assertTrue(state["circles"][0]["is_default"])
+        # Ommaviy rejim sukut bo'yicha o'chiq.
+        self.assertFalse(state["circles"][2]["is_sharing_enabled"])
+        self.assertFalse(state["public_sharing"])
+        self.assertEqual(state["pending_invites"], [])
+
+        again = self.circles(4001)
+        self.assertEqual(
+            [item["id"] for item in again["circles"]],
+            [item["id"] for item in state["circles"]],
+        )
+
+    def test_custom_circle_create_validation_and_delete(self):
+        self.make_user(4101, "Ali")
+
+        created = self.client.post(
+            "/circles", json={"name": "Kursdoshlar", "emoji": "🎓"}, headers=self.headers(4101)
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        circle = created.json()["circle"]
+        self.assertEqual(circle["kind"], "custom")
+        self.assertFalse(circle["is_default"])
+        self.assertTrue(circle["is_sharing_enabled"])
+
+        duplicate = self.client.post(
+            "/circles", json={"name": "Kursdoshlar"}, headers=self.headers(4101)
+        )
+        self.assertEqual(duplicate.status_code, 400, duplicate.text)
+
+        too_long = self.client.post(
+            "/circles", json={"name": "x" * 41}, headers=self.headers(4101)
+        )
+        self.assertEqual(too_long.status_code, 422, too_long.text)
+
+        empty = self.client.post("/circles", json={"name": "   "}, headers=self.headers(4101))
+        self.assertEqual(empty.status_code, 400, empty.text)
+
+        # Default doira nomini o'zgartirib bo'lmaydi, lekin ulashishni boshqarish mumkin.
+        family = self.circle_of(4101, "family")
+        rename = self.client.patch(
+            f"/circles/{family['id']}", json={"name": "Boshqa"}, headers=self.headers(4101)
+        )
+        self.assertEqual(rename.status_code, 400, rename.text)
+
+        toggle = self.client.patch(
+            f"/circles/{family['id']}",
+            json={"is_sharing_enabled": False},
+            headers=self.headers(4101),
+        )
+        self.assertEqual(toggle.status_code, 200, toggle.text)
+        self.assertFalse(toggle.json()["circle"]["is_sharing_enabled"])
+
+        default_delete = self.client.delete(
+            f"/circles/{family['id']}", headers=self.headers(4101)
+        )
+        self.assertEqual(default_delete.status_code, 400, default_delete.text)
+
+        removed = self.client.delete(
+            f"/circles/{circle['id']}", headers=self.headers(4101)
+        )
+        self.assertEqual(removed.status_code, 200, removed.text)
+        self.assertNotIn(
+            circle["id"], [item["id"] for item in removed.json()["circles"]]
+        )
+
+    def test_invite_visibility_requires_acceptance_and_is_mutual(self):
+        self.make_user(4201, "Ali", lat=41.3111, lng=69.2401)
+        self.make_user(4202, "Bob", username="bob", lat=41.3200, lng=69.2500)
+
+        family = self.circle_of(4201, "family")
+        self.assertNotIn(4202, self.circle_visible_ids(4201, family["id"]))
+
+        invited = self.invite(4201, family["id"], username="@bob")
+        self.assertEqual(invited.status_code, 200, invited.text)
+        self.assertEqual(invited.json()["member_status"], "pending")
+        self.assertEqual(invited.json()["invite_status"], "created")
+
+        # Tasdiqlanmaguncha a'zo ko'rinmaydi.
+        self.assertNotIn(4202, self.circle_visible_ids(4201, family["id"]))
+        bob_state = self.circles(4202)
+        self.assertEqual(len(bob_state["pending_invites"]), 1)
+        self.assertEqual(bob_state["pending_invites"][0]["circle"]["id"], family["id"])
+
+        accepted = self.client.post(
+            f"/circles/{family['id']}/respond",
+            json={"action": "accept"},
+            headers=self.headers(4202),
+        )
+        self.assertEqual(accepted.status_code, 200, accepted.text)
+        self.assertEqual(accepted.json()["member_status"], "accepted")
+
+        self.assertIn(4202, self.circle_visible_ids(4201, family["id"]))
+        # Ikki tomonlama a'zolik: Bob'ning «Oila»sida ham Ali bor.
+        bob_family = self.circle_of(4202, "family")
+        self.assertIn(4201, self.circle_visible_ids(4202, bob_family["id"]))
+
+        # Taklif qayta ko'rib chiqilmaydi.
+        second = self.client.post(
+            f"/circles/{family['id']}/respond",
+            json={"action": "accept"},
+            headers=self.headers(4202),
+        )
+        self.assertEqual(second.status_code, 404, second.text)
+
+    def test_declined_invitation_never_grants_visibility(self):
+        self.make_user(4251, "Ali", lat=41.3111, lng=69.2401)
+        self.make_user(4252, "Bob", lat=41.3200, lng=69.2500)
+
+        family = self.circle_of(4251, "family")
+        self.assertEqual(
+            self.invite(4251, family["id"], target_tg_id=4252).status_code, 200
+        )
+        declined = self.client.post(
+            f"/circles/{family['id']}/respond",
+            json={"action": "decline"},
+            headers=self.headers(4252),
+        )
+        self.assertEqual(declined.status_code, 200, declined.text)
+        self.assertEqual(declined.json()["member_status"], "declined")
+        self.assertNotIn(4252, self.circle_visible_ids(4251, family["id"]))
+        self.assertEqual(self.circles(4252)["pending_invites"], [])
+
+    def test_public_mode_is_opt_in(self):
+        self.make_user(4301, "Ali", lat=41.3111, lng=69.2401)
+        self.make_user(4302, "Bob", lat=41.3200, lng=69.2500)
+
+        ali_public = self.circle_of(4301, "public")
+        # Sukut bo'yicha hech kim ko'rinmaydi.
+        self.assertNotIn(4302, self.circle_visible_ids(4301, ali_public["id"]))
+
+        bob_public = self.circle_of(4302, "public")
+        enabled = self.client.patch(
+            f"/circles/{bob_public['id']}",
+            json={"is_sharing_enabled": True},
+            headers=self.headers(4302),
+        )
+        self.assertEqual(enabled.status_code, 200, enabled.text)
+        self.assertIn(4302, self.circle_visible_ids(4301, ali_public["id"]))
+
+        # Ommaviy rejim boshqa doiralar filtriga ta'sir qilmaydi.
+        self.assertNotIn(4302, self.circle_visible_ids(4301, self.circle_of(4301, "family")["id"]))
+
+        disabled = self.client.patch(
+            f"/circles/{bob_public['id']}",
+            json={"is_sharing_enabled": False},
+            headers=self.headers(4302),
+        )
+        self.assertEqual(disabled.status_code, 200, disabled.text)
+        self.assertNotIn(4302, self.circle_visible_ids(4301, ali_public["id"]))
+
+    def test_friends_circle_sharing_off_hides_location(self):
+        self.make_user(4401, "Ali", lat=41.3111, lng=69.2401)
+        self.make_user(4402, "Bob", lat=41.3200, lng=69.2500)
+        self.befriend(4401, 4402)
+
+        friends = self.circle_of(4401, "friends")
+        self.assertIn(4402, self.circle_visible_ids(4401, friends["id"]))
+
+        bob_friends = self.circle_of(4402, "friends")
+        off = self.client.patch(
+            f"/circles/{bob_friends['id']}",
+            json={"is_sharing_enabled": False},
+            headers=self.headers(4402),
+        )
+        self.assertEqual(off.status_code, 200, off.text)
+
+        # Xaritada ham, do'stlar ro'yxatida ham yashiriladi.
+        self.assertNotIn(4402, self.circle_visible_ids(4401, friends["id"]))
+        response = self.client.get("/get_friends", headers=self.headers(4401))
+        self.assertEqual(response.status_code, 200, response.text)
+        bob = {item["telegram_id"]: item for item in response.json()["friends"]}[4402]
+        self.assertIsNone(bob["lat"])
+        self.assertIsNone(bob["lng"])
+
+    def test_update_location_is_ignored_when_circle_sharing_off(self):
+        self.make_user(4501, "Ali")
+        family = self.circle_of(4501, "family")
+
+        self.assertEqual(
+            self.client.patch(
+                f"/circles/{family['id']}",
+                json={"is_sharing_enabled": False},
+                headers=self.headers(4501),
+            ).status_code,
+            200,
+        )
+
+        response = self.client.post(
+            "/update_location",
+            json={"lat": 41.31, "lng": 69.24, "circle_id": family["id"]},
+            headers=self.headers(4501),
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["status"], "ignored")
+        self.assertEqual(response.json()["reason"], "circle_sharing_off")
+
+        self.session.expire_all()
+        self.assertIsNone(get_user_by_telegram_id(self.session, 4501).lat)
+
+        # Boshqa doirada ulashish yoniq bo'lsa yangilanish ishlaydi.
+        ok = self.client.post(
+            "/update_location",
+            json={"lat": 41.31, "lng": 69.24, "circle_id": self.circle_of(4501, "friends")["id"]},
+            headers=self.headers(4501),
+        )
+        self.assertEqual(ok.status_code, 200, ok.text)
+        self.assertEqual(ok.json()["status"], "ok")
+
+    def test_circles_are_private_to_their_owner(self):
+        self.make_user(4601, "Ali")
+        self.make_user(4602, "Bob")
+        family = self.circle_of(4601, "family")
+
+        for method, path, body in (
+            ("get", f"/circles/{family['id']}", None),
+            ("patch", f"/circles/{family['id']}", {"name": "Hack"}),
+            ("delete", f"/circles/{family['id']}", None),
+            ("post", f"/circles/{family['id']}/invite", {"target_tg_id": 4601}),
+        ):
+            response = getattr(self.client, method)(
+                path, headers=self.headers(4602), **({"json": body} if body else {})
+            )
+            self.assertIn(response.status_code, (403, 404), f"{method} {path}")
+
+        filtered = self.client.get(
+            f"/get_users?circle_id={family['id']}", headers=self.headers(4602)
+        )
+        self.assertEqual(filtered.status_code, 404, filtered.text)
+
+        # O'zini taklif qilib bo'lmaydi, noma'lum odam topilmaydi.
+        self.assertEqual(
+            self.invite(4601, family["id"], target_tg_id=4601).status_code, 400
+        )
+        self.assertEqual(
+            self.invite(4601, family["id"], username="yoq_bunday").status_code, 404
+        )
+
+    def test_remove_member_hides_them_again(self):
+        self.make_user(4701, "Ali", lat=41.3111, lng=69.2401)
+        self.make_user(4702, "Bob", lat=41.3200, lng=69.2500)
+        family = self.circle_of(4701, "family")
+
+        self.assertEqual(
+            self.invite(4701, family["id"], target_tg_id=4702).status_code, 200
+        )
+        self.assertEqual(
+            self.client.post(
+                f"/circles/{family['id']}/respond",
+                json={"action": "accept"},
+                headers=self.headers(4702),
+            ).status_code,
+            200,
+        )
+        self.assertIn(4702, self.circle_visible_ids(4701, family["id"]))
+
+        removed = self.client.delete(
+            f"/circles/{family['id']}/members/4702", headers=self.headers(4701)
+        )
+        self.assertEqual(removed.status_code, 200, removed.text)
+        self.assertNotIn(4702, self.circle_visible_ids(4701, family["id"]))
 
 
 if __name__ == "__main__":

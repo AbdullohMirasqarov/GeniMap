@@ -57,13 +57,21 @@ from bot import (
     SHARE_TEXT,
     WEBAPP_URL,
     bot,
+    build_circle_invite_link,
     build_invite_link,
     build_share_url,
     dp,
+    send_circle_invite,
     send_friend_request,
     send_ping_message,
 )
 from database import (
+    CIRCLE_KIND_FRIENDS,
+    CIRCLE_MAX_CUSTOM,
+    CIRCLE_MAX_MEMBERS,
+    CIRCLE_MEMBER_ACCEPTED,
+    CIRCLE_MEMBER_PENDING,
+    CIRCLE_NAME_MAX,
     EXCEPTION_ALWAYS_SHARE,
     EXCEPTION_NEVER_SHARE,
     FRIENDSHIP_ACCEPTED,
@@ -71,6 +79,7 @@ from database import (
     PIONEER_REFERRAL_THRESHOLD,
     PIONEER_VIBE_HOURS,
     Ad,
+    Circle,
     Friendship,
     User,
     VISIBILITY_NONE,
@@ -78,14 +87,24 @@ from database import (
     active_vibe_text,
     apply_referral,
     as_utc,
+    create_circle,
     create_friend_request,
     decline_friend_request,
+    delete_circle,
+    ensure_default_circles,
+    filter_users_for_circle,
+    find_user_by_username,
     get_active_ads,
     get_ad_by_id,
+    get_circle,
+    get_circle_member_counts,
+    get_circle_member_users,
+    get_circle_share_flags,
     get_db,
     get_friend_ids,
     get_friends,
     get_incoming_requests,
+    get_pending_circle_invitations,
     get_seen_ad_ids,
     get_user_by_telegram_id,
     get_visibility_exception_modes,
@@ -95,15 +114,19 @@ from database import (
     haversine_m,
     increment_ping_count,
     init_db,
+    invite_to_circle,
     is_pioneer,
     mark_ad_view,
     parse_referral_param,
+    remove_circle_member,
     remove_visibility_exception,
+    respond_to_circle_invitation,
     set_user_vibe,
     set_user_visibility,
     set_visibility_exception,
     top_vibe_since,
     touch_user_activity,
+    update_circle,
     update_user_location,
     upsert_user,
     utcnow,
@@ -468,12 +491,17 @@ class AuthRequest(BaseModel):
 
 
 class LocationUpdate(BaseModel):
-    """POST /update_location tanasi."""
+    """POST /update_location tanasi.
+
+    `circle_id` ixtiyoriy: qaysi doira rejimida yuborilayotganini bildiradi.
+    Shu doirada ulashish o'chirilgan bo'lsa, server joylashuvni saqlamaydi.
+    """
 
     model_config = ConfigDict(allow_inf_nan=False)
 
     lat: float = Field(ge=-90, le=90)
     lng: float = Field(ge=-180, le=180)
+    circle_id: Optional[int] = Field(default=None, ge=1, le=2_147_483_647)
 
 
 class PingRequest(BaseModel):
@@ -570,6 +598,109 @@ class VibeUpdate(BaseModel):
             raise ValueError("expires_at 7 kundan uzoq bo'lishi mumkin emas")
         self.expires_at = expires
         return self
+
+
+class CircleCreate(BaseModel):
+    """POST /circles tanasi: custom doira nomi va emojisi."""
+
+    name: str = Field(min_length=1, max_length=CIRCLE_NAME_MAX)
+    emoji: Optional[str] = Field(default=None, max_length=8)
+
+
+class CircleUpdate(BaseModel):
+    """PATCH /circles/{id} tanasi: nom, emoji va ulashish holati."""
+
+    name: Optional[str] = Field(default=None, max_length=CIRCLE_NAME_MAX)
+    emoji: Optional[str] = Field(default=None, max_length=8)
+    is_sharing_enabled: Optional[bool] = None
+
+
+class CircleInvite(BaseModel):
+    """POST /circles/{id}/invite tanasi: Telegram ID yoki @username."""
+
+    target_tg_id: Optional[int] = Field(
+        default=None, gt=0, le=9_007_199_254_740_991
+    )
+    username: Optional[str] = Field(default=None, max_length=64)
+
+    @model_validator(mode="after")
+    def require_target(self) -> "CircleInvite":
+        """Kamida bitta nishon (ID yoki username) bo'lishini ta'minlaydi."""
+        if self.target_tg_id is None and not (self.username or "").strip():
+            raise ValueError("target_tg_id yoki username yuborilishi kerak")
+        return self
+
+
+class CircleRespond(BaseModel):
+    """POST /circles/{id}/respond tanasi."""
+
+    action: Literal["accept", "decline"]
+
+
+def serialize_circle(
+    circle: Circle, *, member_count: int = 0, pending_count: int = 0
+) -> dict[str, Any]:
+    """Doirani frontend uchun JSON lug'atga aylantiradi."""
+    return {
+        "id": circle.id,
+        "name": circle.name,
+        "emoji": circle.emoji,
+        "kind": circle.kind,
+        "is_default": bool(circle.is_default),
+        "is_public_mode": bool(circle.is_public_mode),
+        "is_sharing_enabled": bool(circle.is_sharing_enabled),
+        "member_count": int(member_count),
+        "pending_count": int(pending_count),
+        "created_at": iso_utc(circle.created_at),
+    }
+
+
+def _circles_state(db: Session, user: User) -> dict[str, Any]:
+    """Foydalanuvchining barcha doiralari va kelgan takliflari holati."""
+    circles = ensure_default_circles(db, user.telegram_id)
+    circle_ids = [circle.id for circle in circles]
+    accepted = get_circle_member_counts(db, circle_ids)
+    pending = get_circle_member_counts(db, circle_ids, CIRCLE_MEMBER_PENDING)
+    invitations = get_pending_circle_invitations(db, user.telegram_id)
+    invite_counts = get_circle_member_counts(
+        db, [circle.id for _, circle, _ in invitations]
+    )
+    public_circle = next((item for item in circles if item.is_public_mode), None)
+    return {
+        "status": "ok",
+        "server_time": iso_utc(utcnow()),
+        "circles": [
+            serialize_circle(
+                circle,
+                member_count=accepted.get(circle.id, 0),
+                pending_count=pending.get(circle.id, 0),
+            )
+            for circle in circles
+        ],
+        "pending_invites": [
+            {
+                "circle": serialize_circle(
+                    circle, member_count=invite_counts.get(circle.id, 0)
+                ),
+                "owner": serialize_profile(owner),
+                "invited_at": iso_utc(member.created_at),
+            }
+            for member, circle, owner in invitations
+        ],
+        "limits": {
+            "custom_circles": CIRCLE_MAX_CUSTOM,
+            "members_per_circle": CIRCLE_MAX_MEMBERS,
+        },
+        "public_sharing": bool(public_circle.is_sharing_enabled) if public_circle else False,
+    }
+
+
+def _owned_circle_or_404(db: Session, user: User, circle_id: int) -> Circle:
+    """Faqat o'z doirasini qaytaradi; boshqaning doirasi 404 bo'ladi."""
+    circle = get_circle(db, circle_id)
+    if circle is None or circle.owner_id != user.telegram_id:
+        raise HTTPException(status_code=404, detail="Doira topilmadi")
+    return circle
 
 
 async def _run_bot_polling() -> None:
@@ -709,6 +840,8 @@ def auth(payload: AuthRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
     )
 
     touch_user_activity(db, user)
+    # Doira rejimlari darhol ishlashi uchun sukut doiralarni tayyorlaymiz.
+    ensure_default_circles(db, user.telegram_id)
 
     # Mini App `inv_<id>` start_param bilan ochilgan bo'lsa, referalni qo'llaymiz.
     referrer = apply_referral(db, user, parse_referral_param(payload.start_param))
@@ -739,7 +872,23 @@ def update_location(
     user: Annotated[User, Depends(current_user)],
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Joriy foydalanuvchining lat/lng/last_updated qiymatlarini yangilaydi."""
+    """Joriy foydalanuvchining lat/lng/last_updated qiymatlarini yangilaydi.
+
+    `circle_id` yuborilgan bo'lsa, shu doiradagi ulashish holati tekshiriladi:
+    o'chirilgan bo'lsa joylashuv saqlanmaydi (doira darajasidagi maxfiylik).
+    """
+    if payload.circle_id is not None:
+        circle = get_circle(db, payload.circle_id)
+        if circle is None or circle.owner_id != user.telegram_id:
+            raise HTTPException(status_code=404, detail="Doira topilmadi")
+        if not circle.is_sharing_enabled:
+            return {
+                "status": "ignored",
+                "reason": "circle_sharing_off",
+                "circle_id": circle.id,
+                "message": "Bu doirada ulashish o'chirilgan — joylashuv yuborilmadi",
+            }
+
     updated = update_user_location(db, user, payload.lat, payload.lng)
     if not updated:
         return {
@@ -761,14 +910,24 @@ def update_location(
 def get_users(
     user: Annotated[User, Depends(current_user)],
     db: Session = Depends(get_db),
+    circle_id: Optional[int] = None,
 ) -> dict[str, Any]:
     """Simmetriya qoidasi bo'yicha ko'rinadigan foydalanuvchilarni qaytaradi.
 
     Joriy foydalanuvchi `visibility='none'` bo'lsa — bo'sh ro'yxat qaytadi.
     Har bir nishon faqat ikki tomon ham ruxsat berganda ro'yxatga tushadi.
+    `circle_id` berilsa, natija aktiv doira/rejimga mos filtrlanadi.
     """
+    circle: Optional[Circle] = None
+    if circle_id is not None:
+        circle = get_circle(db, int(circle_id))
+        if circle is None or circle.owner_id != user.telegram_id:
+            raise HTTPException(status_code=404, detail="Doira topilmadi")
+
     friend_ids = get_friend_ids(db, user.telegram_id)
     visible_users = get_visible_users(db, user)
+    if circle is not None:
+        visible_users = filter_users_for_circle(db, user, visible_users, circle)
     relations = get_visibility_relations(db, user.telegram_id)
     users: list[dict[str, Any]] = []
     for item in visible_users:
@@ -785,6 +944,16 @@ def get_users(
         "status": "ok",
         "server_time": iso_utc(utcnow()),
         "visibility": user.visibility,
+        "circle": (
+            serialize_circle(
+                circle,
+                member_count=get_circle_member_counts(db, [circle.id]).get(
+                    circle.id, 0
+                ),
+            )
+            if circle is not None
+            else None
+        ),
         "count": len(users),
         "users": users,
     }
@@ -1154,6 +1323,310 @@ def delete_visibility_exception(
     }
 
 
+# ---------------------------------------------------------------------------
+# Doiralar (Circles) — rejimlar, takliflar va a'zolik
+# ---------------------------------------------------------------------------
+
+
+@app.get("/circles")
+def read_circles(
+    user: Annotated[User, Depends(current_user)],
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Foydalanuvchining doiralari, kelgan takliflari va limitlar."""
+    return _circles_state(db, user)
+
+
+@app.get("/circles/pending")
+def read_circle_invitations(
+    user: Annotated[User, Depends(current_user)],
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Faqat foydalanuvchiga kelgan kutilayotgan doira takliflari."""
+    state = _circles_state(db, user)
+    return {
+        "status": "ok",
+        "server_time": state["server_time"],
+        "count": len(state["pending_invites"]),
+        "pending_invites": state["pending_invites"],
+    }
+
+
+@app.post("/circles")
+def create_new_circle(
+    payload: CircleCreate,
+    user: Annotated[User, Depends(current_user)],
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Yangi custom doira yaratadi (nomi + emoji)."""
+    try:
+        circle = create_circle(
+            db, user.telegram_id, name=payload.name, emoji=payload.emoji
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    logger.info("Doira yaratildi: %s → #%s %s", user.telegram_id, circle.id, circle.name)
+    return {
+        "status": "ok",
+        "circle": serialize_circle(circle),
+        "message": f"«{circle.name}» doirasi yaratildi",
+        **_circles_state(db, user),
+    }
+
+
+@app.get("/circles/{circle_id}")
+def read_circle(
+    circle_id: Annotated[int, PathParam(ge=1, le=2_147_483_647)],
+    user: Annotated[User, Depends(current_user)],
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Doira tafsiloti: a'zolar va kutilayotgan takliflar (faqat egasiga)."""
+    circle = _owned_circle_or_404(db, user, circle_id)
+    members = get_circle_member_users(db, circle.id, CIRCLE_MEMBER_ACCEPTED)
+    pending_users = get_circle_member_users(db, circle.id, CIRCLE_MEMBER_PENDING)
+    return {
+        "status": "ok",
+        "circle": serialize_circle(
+            circle,
+            member_count=len(members),
+            pending_count=len(pending_users),
+        ),
+        "members": [serialize_profile(item) for item in members],
+        "pending": [serialize_profile(item) for item in pending_users],
+        "is_owner": True,
+    }
+
+
+@app.patch("/circles/{circle_id}")
+def patch_circle(
+    circle_id: Annotated[int, PathParam(ge=1, le=2_147_483_647)],
+    payload: CircleUpdate,
+    user: Annotated[User, Depends(current_user)],
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Doira nomini, emojisini yoki ulashish holatini yangilaydi."""
+    circle = _owned_circle_or_404(db, user, circle_id)
+    try:
+        updated = update_circle(
+            db,
+            circle,
+            name=payload.name,
+            emoji=payload.emoji,
+            is_sharing_enabled=payload.is_sharing_enabled,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if payload.is_sharing_enabled is None:
+        message = "Doira yangilandi"
+    elif updated.is_public_mode:
+        message = (
+            "Ommaviy rejimda ulashish yoqildi — endi sizni barcha ko'radi"
+            if updated.is_sharing_enabled
+            else "Ommaviy rejimda ulashish o'chirildi"
+        )
+    elif updated.is_sharing_enabled:
+        message = f"«{updated.name}» doirasida joylashuv ulashish yoqildi"
+    else:
+        message = f"«{updated.name}» doirasida joylashuv ulashish o'chirildi"
+
+    logger.info(
+        "Doira yangilandi: %s → #%s (sharing=%s)",
+        user.telegram_id,
+        updated.id,
+        updated.is_sharing_enabled,
+    )
+    return {
+        "status": "ok",
+        "circle": serialize_circle(updated),
+        "message": message,
+        **_circles_state(db, user),
+    }
+
+
+@app.delete("/circles/{circle_id}")
+def remove_custom_circle(
+    circle_id: Annotated[int, PathParam(ge=1, le=2_147_483_647)],
+    user: Annotated[User, Depends(current_user)],
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Faqat o'zi yaratgan custom doirani o'chiradi."""
+    circle = _owned_circle_or_404(db, user, circle_id)
+    deleted_id = int(circle.id)
+    try:
+        delete_circle(db, circle)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    logger.info("Doira o'chirildi: %s → #%s", user.telegram_id, deleted_id)
+    return {
+        "status": "ok",
+        "deleted_circle_id": deleted_id,
+        "message": "Doira o'chirildi",
+        **_circles_state(db, user),
+    }
+
+
+@app.post("/circles/{circle_id}/invite")
+async def invite_circle_member(
+    circle_id: Annotated[int, PathParam(ge=1, le=2_147_483_647)],
+    payload: CircleInvite,
+    user: Annotated[User, Depends(current_user)],
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Doiraga taklif yuboradi va bot orqali tasdiqlash tugmalarini yetkazadi."""
+    circle = _owned_circle_or_404(db, user, circle_id)
+
+    target: Optional[User] = None
+    if payload.target_tg_id is not None:
+        target = get_user_by_telegram_id(db, payload.target_tg_id)
+    else:
+        target = find_user_by_username(db, payload.username or "")
+
+    if target is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Foydalanuvchi topilmadi — u avval Mini App'ni ochgan bo'lishi kerak",
+        )
+    if target.telegram_id == user.telegram_id:
+        raise HTTPException(status_code=400, detail="O'zingizni doiraga taklif qilib bo'lmaydi")
+
+    try:
+        member, invite_status = invite_to_circle(
+            db, circle, user.telegram_id, target.telegram_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    messages = {
+        "created": "Taklif yuborildi",
+        "resent": "Taklif qayta yuborildi",
+        "reactivated": "Taklif qayta yuborildi",
+        "already_member": "Bu odam allaqachon doirada",
+    }
+    message = messages.get(invite_status, "Taklif yuborildi")
+    delivered = False
+    if invite_status != "already_member":
+        delivered = await send_circle_invite(
+            target_tg_id=target.telegram_id,
+            circle_name=circle.name,
+            circle_emoji=circle.emoji,
+            owner_name=user.full_name,
+            circle_id=circle.id,
+            owner_id=user.telegram_id,
+        )
+        if not delivered:
+            message += " — bot xabari yetkazilmadi, Mini App ichida ko'rsatiladi"
+
+    logger.info(
+        "Doira taklifi: %s → %s (#%s, %s)",
+        user.telegram_id,
+        target.telegram_id,
+        circle.id,
+        invite_status,
+    )
+    return {
+        "status": "ok",
+        "invite_status": invite_status,
+        "delivered": delivered,
+        "target": serialize_profile(target),
+        "member_status": member.status,
+        "message": message,
+        **_circles_state(db, user),
+    }
+
+
+@app.post("/circles/{circle_id}/respond")
+def respond_circle_invitation_endpoint(
+    circle_id: Annotated[int, PathParam(ge=1, le=2_147_483_647)],
+    payload: CircleRespond,
+    user: Annotated[User, Depends(current_user)],
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Kelgan doira taklifini qabul qiladi yoki rad etadi."""
+    circle = get_circle(db, circle_id)
+    if circle is None:
+        raise HTTPException(status_code=404, detail="Doira topilmadi")
+
+    member = respond_to_circle_invitation(
+        db, circle.id, user.telegram_id, payload.action == "accept"
+    )
+    if member is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Taklif topilmadi — u allaqachon ko'rib chiqilgan",
+        )
+
+    accepted = member.status == CIRCLE_MEMBER_ACCEPTED
+    logger.info(
+        "Doira taklifiga javob: %s (#%s) → %s",
+        user.telegram_id,
+        circle.id,
+        member.status,
+    )
+    return {
+        "status": "ok",
+        "member_status": member.status,
+        "circle": serialize_circle(circle),
+        "message": (
+            f"«{circle.name}» doirasiga qo'shildingiz"
+            if accepted
+            else "Taklif rad etildi"
+        ),
+        **_circles_state(db, user),
+    }
+
+
+@app.delete("/circles/{circle_id}/members/{target_tg_id}")
+def delete_circle_member(
+    circle_id: Annotated[int, PathParam(ge=1, le=2_147_483_647)],
+    target_tg_id: Annotated[int, PathParam(gt=0, le=9_007_199_254_740_991)],
+    user: Annotated[User, Depends(current_user)],
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """A'zoni olib tashlash yoki o'z ixtiyori bilan doiradan chiqish."""
+    circle = get_circle(db, circle_id)
+    if circle is None:
+        raise HTTPException(status_code=404, detail="Doira topilmadi")
+
+    target_id = int(target_tg_id)
+    if circle.owner_id != user.telegram_id and target_id != user.telegram_id:
+        raise HTTPException(status_code=403, detail="Bu amal uchun ruxsat yo'q")
+    if target_id == int(circle.owner_id):
+        raise HTTPException(status_code=400, detail="Doira egasini o'chirib bo'lmaydi")
+
+    if not remove_circle_member(db, circle.id, target_id):
+        raise HTTPException(status_code=404, detail="A'zo topilmadi")
+
+    message = (
+        "Doiradan chiqdingiz"
+        if target_id == user.telegram_id
+        else "A'zo doiradan olib tashlandi"
+    )
+    logger.info("Doira a'zosi o'chirildi: #%s ← %s", circle.id, target_id)
+    return {"status": "ok", "message": message, **_circles_state(db, user)}
+
+
+@app.get("/circles/{circle_id}/invite_link")
+async def circle_invite_link(
+    circle_id: Annotated[int, PathParam(ge=1, le=2_147_483_647)],
+    user: Annotated[User, Depends(current_user)],
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Doira uchun bot orqali ishlaydigan taklif havolasi."""
+    circle = _owned_circle_or_404(db, user, circle_id)
+    link = await build_circle_invite_link(circle.id)
+    share_text = f"{circle.emoji} «{circle.name}» — GeniMap'da birga ko'ring"
+    return {
+        "status": "ok",
+        "invite_link": link,
+        "share_text": share_text,
+        "share_url": build_share_url(link) if link else "",
+        "message": "" if link else "Havola tayyorlanmoqda — birozdan keyin urinib ko'ring",
+    }
+
+
 @app.get("/get_friends")
 def read_friends(
     user: Annotated[User, Depends(current_user)],
@@ -1166,11 +1639,16 @@ def read_friends(
     """
     friends = get_friends(db, user.telegram_id)
     relations = get_visibility_relations(db, user.telegram_id)
+    share_flags = get_circle_share_flags(
+        db, user.telegram_id, [friend.telegram_id for friend in friends]
+    )
     payload: list[dict[str, Any]] = []
     for friend in friends:
         item = serialize_user(friend, is_friend=True, viewer=user)
         item["always_share"] = relations.is_always(friend.telegram_id)
-        if relations.is_blocked(friend.telegram_id):
+        if relations.is_blocked(friend.telegram_id) or share_flags.get(
+            friend.telegram_id, True
+        ) is False:
             item.update(
                 {
                     "lat": None,

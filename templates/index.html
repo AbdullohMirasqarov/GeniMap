@@ -48,16 +48,29 @@
       font-family: inherit;
     }
 
+    /* Atributsiya pastdagi dock ustida, chap burchakda — ixcham va xira,
+       shuning uchun xarita markazi va markerlarga xalaqit bermaydi. */
+    .leaflet-bottom.leaflet-right {
+      left: 0;
+      right: auto;
+      bottom: calc(env(safe-area-inset-bottom) + 4.15rem);
+    }
+
     .leaflet-control-attribution {
-      background: rgba(15, 23, 42, 0.75) !important;
-      color: #94a3b8 !important;
-      font-size: 10px !important;
-      padding: 2px 6px !important;
-      border-radius: 6px 0 0 0;
+      margin: 0 0 0 0.75rem !important;
+      background: rgba(2, 6, 23, 0.55) !important;
+      color: #64748b !important;
+      font-size: 9px !important;
+      line-height: 1.45 !important;
+      padding: 1px 7px !important;
+      border-radius: 9999px;
+      -webkit-backdrop-filter: blur(6px);
+      backdrop-filter: blur(6px);
+      opacity: 0.85;
     }
 
     .leaflet-control-attribution a {
-      color: #cbd5e1 !important;
+      color: #94a3b8 !important;
     }
 
     .leaflet-control-zoom {
@@ -351,6 +364,63 @@
       border-color: transparent;
     }
 
+    /* O'ng tomondagi amallar uchun yagona vizual til: bitta shisha rels,
+       teng o'lchamli tugmalar, bir xil bo'shliq va kontrast. */
+    .gm-rail {
+      background: rgba(2, 6, 23, 0.68);
+      box-shadow: 0 18px 44px -26px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      -webkit-backdrop-filter: blur(16px) saturate(130%);
+      backdrop-filter: blur(16px) saturate(130%);
+    }
+
+    .gm-rail-btn {
+      position: relative;
+      display: flex;
+      width: 3.25rem;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      padding: 7px 0 6px;
+      border-radius: 15px;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      background: rgba(15, 23, 42, 0.66);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+
+    .gm-rail-btn:active {
+      transform: scale(0.93);
+      background: rgba(30, 41, 59, 0.85);
+    }
+
+    .gm-rail-btn.is-accent {
+      border-color: rgba(255, 255, 255, 0.22);
+      background: linear-gradient(135deg, rgba(217, 70, 239, 0.95), rgba(99, 102, 241, 0.95));
+      box-shadow: 0 8px 20px -12px rgba(168, 85, 247, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    }
+
+    .gm-rail-btn.is-accent:active {
+      background: linear-gradient(135deg, rgba(192, 38, 211, 0.95), rgba(79, 70, 229, 0.95));
+    }
+
+    .gm-rail-ico {
+      font-size: 17px;
+      line-height: 1;
+    }
+
+    .gm-rail-lbl {
+      font-size: 9.5px;
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: 0.01em;
+      color: #cbd5e1;
+    }
+
+    .gm-rail-btn.is-accent .gm-rail-lbl {
+      color: #ffffff;
+    }
+
     .gm-fade-in {
       animation: gmFadeIn 0.28s ease-out both;
     }
@@ -369,7 +439,7 @@
 
     .bottom-sheet {
       transform: translateY(105%);
-      transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+      transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
       will-change: transform;
     }
 
@@ -389,6 +459,171 @@
       box-shadow: 0 26px 70px -18px rgba(14, 165, 233, 0.45);
     }
 
+    /* ---- Umumiy modal / bottom-sheet dark-glass tizimi ---- */
+    .gm-modal-card {
+      background:
+        linear-gradient(180deg, rgba(24, 33, 50, 0.96) 0%, rgba(9, 15, 28, 0.98) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow:
+        0 32px 80px -32px rgba(0, 0, 0, 0.95),
+        inset 0 1px 0 rgba(255, 255, 255, 0.07);
+      -webkit-backdrop-filter: blur(28px) saturate(135%);
+      backdrop-filter: blur(28px) saturate(135%);
+    }
+
+    /* Akcentli variantlar: asosiy gradient ustiga yumshoq rang nafasi */
+    .gm-modal-accent {
+      background-image:
+        radial-gradient(120% 70% at 50% 0%, rgba(168, 85, 247, 0.22), transparent 62%),
+        linear-gradient(180deg, rgba(24, 33, 50, 0.96) 0%, rgba(9, 15, 28, 0.98) 100%);
+    }
+
+    .gm-modal-accent-indigo {
+      background-image:
+        radial-gradient(120% 70% at 50% 0%, rgba(99, 102, 241, 0.24), transparent 62%),
+        linear-gradient(180deg, rgba(24, 33, 50, 0.96) 0%, rgba(9, 15, 28, 0.98) 100%);
+    }
+
+    .gm-close {
+      display: inline-flex;
+      height: 34px;
+      width: 34px;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9999px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: rgba(255, 255, 255, 0.06);
+      color: #cbd5e1;
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1;
+      transition: background 0.15s ease, transform 0.15s ease;
+    }
+
+    .gm-close:hover {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .gm-close:active {
+      transform: scale(0.92);
+    }
+
+    /* Bo'sh holat kartasi: `.gm-modal-card` animatsiyasi `transform`ni yozib
+       yuborgani uchun `-translate-x-1/2` bilan markazlash ishonchsiz edi va
+       karta o'ngga surilib qolardi. Shu sabab markazlash `inset + margin: auto`
+       orqali qilinadi — transform faqat animatsiyaga qoladi. */
+    #empty-card {
+      position: fixed;
+      inset: 0;
+      width: min(90vw, 22rem);
+      height: fit-content;
+      max-height: calc(100dvh - 2rem);
+      margin: auto;
+      overflow-y: auto;
+    }
+
+    /* JS ba'zi oynalarda `hidden` klassini qo'shib qo'yadi — u har doim ustun bo'lsin. */
+    .gm-close.hidden {
+      display: none;
+    }
+
+    .gm-field {
+      width: 100%;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(2, 6, 23, 0.55);
+      padding: 10px 14px;
+      font-size: 13px;
+      font-weight: 500;
+      color: #f8fafc;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+    }
+
+    .gm-field::placeholder {
+      color: #64748b;
+    }
+
+    .gm-field:focus {
+      border-color: rgba(148, 163, 184, 0.45);
+      background: rgba(2, 6, 23, 0.78);
+      box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.14);
+    }
+
+    /* ---- Ochilish / yopilish animatsiyalari: barcha oynalarda bir xil ---- */
+    @keyframes gmVeilIn {
+      from {
+        opacity: 0;
+      }
+
+      to {
+        opacity: 1;
+      }
+    }
+
+    @keyframes gmVeilOut {
+      from {
+        opacity: 1;
+      }
+
+      to {
+        opacity: 0;
+      }
+    }
+
+    @keyframes gmModalIn {
+      from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.98);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    @keyframes gmModalOut {
+      from {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+
+      to {
+        opacity: 0;
+        transform: translateY(6px) scale(0.99);
+      }
+    }
+
+    .gm-veil {
+      animation: gmVeilIn 220ms ease-out both;
+    }
+
+    /* Bottom sheet o'z slide animatsiyasiga ega — uni bu yerda istisno qilamiz. */
+    .gm-modal-card:not(.bottom-sheet) {
+      animation: gmModalIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .gm-veil.gm-closing {
+      animation: gmVeilOut 170ms ease-in both;
+    }
+
+    .gm-closing .gm-modal-card,
+    .gm-closing.gm-modal-card {
+      animation: gmModalOut 170ms ease-in both;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .gm-veil,
+      .gm-modal-card:not(.bottom-sheet),
+      .gm-veil.gm-closing,
+      .gm-closing .gm-modal-card,
+      .gm-closing.gm-modal-card {
+        animation-duration: 1ms;
+      }
+    }
+
     .no-scrollbar::-webkit-scrollbar {
       display: none;
     }
@@ -405,93 +640,175 @@
   <div id="map" role="application" aria-label="GeniMap xaritasi"></div>
 
   <header
-    class="pointer-events-none fixed left-0 right-0 top-0 z-[500] px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.75rem)]">
-    <div class="flex items-center justify-between gap-3">
-      <div
-        class="pointer-events-auto flex items-center gap-2.5 rounded-2xl bg-gray-900/85 px-3.5 py-2.5 shadow-xl ring-1 ring-white/10 backdrop-blur-md">
-        <span class="text-2xl leading-none">📍</span>
-        <div>
-          <p class="text-sm font-extrabold leading-none tracking-tight">GeniMap</p>
-          <p id="online-count" class="mt-1 text-[11px] font-medium leading-none text-gray-400">Yaqin atrof ko'rilmoqda…</p>
-          <p id="my-place"
-            class="mt-1 hidden max-w-[60vw] truncate text-[11px] font-semibold leading-none text-emerald-300"></p>
+    class="pointer-events-none fixed left-0 right-0 top-0 z-[500] px-4 pt-[calc(env(safe-area-inset-top)+0.6rem)]">
+    <div
+      class="pointer-events-auto inline-flex max-w-[17rem] items-center gap-2.5 rounded-full bg-gray-950/70 py-1.5 pl-1.5 pr-3.5 shadow-[0_12px_32px_-18px_rgba(0,0,0,0.95)] ring-1 ring-white/10 backdrop-blur-xl">
+      <span
+        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400/90 to-teal-600/90 text-[15px] leading-none shadow-[0_0_18px_-5px_rgba(16,185,129,0.9)]">📍</span>
+      <div class="min-w-0">
+        <div class="flex items-baseline gap-1.5">
+          <p class="shrink-0 text-[13px] font-extrabold leading-none tracking-tight">GeniMap</p>
+          <span class="h-1 w-1 shrink-0 self-center rounded-full bg-white/25"></span>
+          <p id="online-count" class="min-w-0 truncate text-[11px] font-medium leading-none text-gray-400">Yaqin
+            atrof ko'rilmoqda…</p>
         </div>
-      </div>
-
-      <div
-        class="pointer-events-auto hidden items-center gap-1.5 rounded-full bg-gray-900/85 px-3 py-2 text-[11px] font-semibold text-gray-300 shadow-lg ring-1 ring-white/10 backdrop-blur-md sm:flex">
-        <span class="h-2 w-2 rounded-full bg-emerald-400"></span>
-        Jonli xarita
+        <p id="my-place"
+          class="mt-1 hidden max-w-[56vw] truncate text-[10.5px] font-semibold leading-none text-emerald-300"></p>
       </div>
     </div>
   </header>
 
+  <!-- Rejim almashtirgich: Oila / Do'stlar / custom doiralar / Ommaviy -->
+  <div id="mode-strip" class="pointer-events-none fixed left-0 right-0 z-[500] px-4"
+    style="top: calc(env(safe-area-inset-top) + 3.75rem);">
+    <div id="mode-list" class="no-scrollbar pointer-events-auto flex items-center gap-1.5 overflow-x-auto pb-1.5">
+    </div>
+  </div>
+
   <div id="ads-strip" class="pointer-events-none fixed left-0 right-0 z-[500] px-4 pt-2"
-    style="top: calc(env(safe-area-inset-top) + 4.9rem);">
+    style="top: calc(env(safe-area-inset-top) + 6.5rem);">
     <div id="ads-list" class="no-scrollbar pointer-events-auto flex items-start gap-3 overflow-x-auto pb-1"></div>
   </div>
 
-  <button id="ghost-btn" type="button"
-    class="fixed bottom-[calc(env(safe-area-inset-bottom)+1.25rem)] right-4 z-[550] flex items-center gap-1.5 rounded-full bg-gradient-to-r from-purple-600 via-fuchsia-600 to-indigo-600 px-3 py-2 text-[11px] font-extrabold text-white shadow-[0_10px_24px_-10px_rgba(168,85,247,0.95)] ring-1 ring-white/25 transition active:scale-95"
-    aria-label="Sharpa rejimi (Premium)" aria-haspopup="dialog" aria-controls="ghost-modal">
-    <span class="text-base leading-none">👻</span>
-    <span>Sharpa (Premium)</span>
-  </button>
-
-  <div class="fixed bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] right-4 z-[550] flex flex-col items-center gap-2">
-    <button id="search-users-btn" type="button"
-      class="flex w-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-gray-900/90 py-1.5 shadow-xl ring-1 ring-white/15 backdrop-blur-md transition active:scale-95"
+  <!-- O'ng amallar: yagona shisha rels, teng tugmalar -->
+  <div
+    class="gm-rail fixed bottom-[calc(env(safe-area-inset-bottom)+4.6rem)] right-3 z-[550] flex flex-col items-center gap-1.5 rounded-[22px] p-1.5 ring-1 ring-white/10">
+    <button id="search-users-btn" type="button" class="gm-rail-btn"
       aria-label="Xaritadagi odamlarni qidirish" aria-haspopup="dialog" aria-controls="search-modal">
-      <span class="text-lg leading-none">🔍</span>
-      <span class="text-[10px] font-bold leading-none text-gray-200">Qidiruv</span>
+      <span class="gm-rail-ico">🔍</span>
+      <span class="gm-rail-lbl">Qidiruv</span>
     </button>
-    <button id="vibe-btn" type="button"
-      class="relative flex w-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-gradient-to-br from-fuchsia-500 via-purple-500 to-indigo-500 py-1.5 shadow-[0_12px_28px_-8px_rgba(168,85,247,0.9)] ring-1 ring-white/25 transition active:scale-95"
+    <button id="vibe-btn" type="button" class="gm-rail-btn is-accent"
       aria-label="Kayfiyat qo'yish" aria-haspopup="dialog" aria-controls="vibe-modal">
-      <span class="text-lg leading-none">✨</span>
-      <span class="text-[10px] font-bold leading-none text-white">Kayfiyat</span>
+      <span class="gm-rail-ico">✨</span>
+      <span class="gm-rail-lbl">Kayfiyat</span>
       <span id="vibe-dot"
-        class="absolute -right-1 -top-1 hidden h-3.5 w-3.5 rounded-full bg-amber-400 ring-2 ring-gray-950"></span>
+        class="absolute right-1 top-1 hidden h-3 w-3 rounded-full bg-amber-400 ring-2 ring-gray-950"></span>
     </button>
-    <button id="recap-btn" type="button"
-      class="flex w-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-gray-900/90 py-1.5 shadow-xl ring-1 ring-white/15 backdrop-blur-md transition active:scale-95"
+    <button id="recap-btn" type="button" class="gm-rail-btn"
       aria-label="Haftalik xulosa" aria-haspopup="dialog" aria-controls="recap-modal">
-      <span class="text-lg leading-none">📊</span>
-      <span class="text-[10px] font-bold leading-none text-gray-200">Xulosa</span>
+      <span class="gm-rail-ico">📊</span>
+      <span class="gm-rail-lbl">Xulosa</span>
     </button>
-    <button id="locate-btn" type="button"
-      class="hidden w-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-gray-900/90 py-1.5 shadow-xl ring-1 ring-white/15 backdrop-blur-md transition active:scale-95"
-      aria-label="Joylashuvni yangilash">
-      <span class="text-lg leading-none">📍</span>
-      <span class="text-[10px] font-bold leading-none text-gray-200">Joylashuv</span>
-    </button>
-    <button id="settings-btn" type="button"
-      class="flex w-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-gray-900/90 py-1.5 shadow-xl ring-1 ring-white/15 backdrop-blur-md transition active:scale-95"
+    <button id="settings-btn" type="button" class="gm-rail-btn"
       aria-label="Maxfiylik sozlamalari" aria-haspopup="dialog" aria-controls="settings-modal">
-      <span class="text-lg leading-none">⚙️</span>
-      <span class="text-[10px] font-bold leading-none text-gray-200">Maxfiylik</span>
+      <span class="gm-rail-ico">⚙️</span>
+      <span class="gm-rail-lbl">Maxfiylik</span>
     </button>
-    <button id="friends-btn" type="button"
-      class="relative flex w-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-gray-900/90 py-1.5 shadow-xl ring-1 ring-white/15 backdrop-blur-md transition active:scale-95"
+    <button id="friends-btn" type="button" class="gm-rail-btn"
       aria-label="Do'stlar ro'yxati" aria-haspopup="dialog" aria-controls="friends-modal">
-      <span class="text-lg leading-none">👥</span>
-      <span class="text-[10px] font-bold leading-none text-gray-200">Do'stlar</span>
+      <span class="gm-rail-ico">👥</span>
+      <span class="gm-rail-lbl">Do'stlar</span>
       <span id="requests-badge"
-        class="absolute -right-1 -top-1 hidden min-w-[20px] items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.5 text-[11px] font-extrabold leading-none text-white shadow-lg ring-2 ring-gray-950">0</span>
+        class="absolute right-1 top-1 hidden min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 py-0.5 text-[10px] font-extrabold leading-none text-white shadow-lg ring-2 ring-gray-950">0</span>
     </button>
   </div>
 
-  <div id="sheet-backdrop" class="fixed inset-0 z-[600] hidden bg-black/50 opacity-0 transition-opacity duration-300">
+  <!-- Pastki dock: chapda ixcham joylashuv tugmasi, o'ngda Sharpa -->
+  <div
+    class="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom)+0.85rem)] left-3 right-3 z-[560] flex items-center justify-between gap-2">
+    <button id="locate-btn" type="button"
+      class="pointer-events-auto flex h-11 max-w-[68%] items-center gap-2 rounded-full bg-gray-950/80 pl-1.5 pr-4 text-[12.5px] font-extrabold tracking-tight text-white shadow-[0_16px_38px_-18px_rgba(16,185,129,0.95)] ring-1 ring-white/10 backdrop-blur-xl transition active:scale-[0.97] disabled:cursor-wait disabled:opacity-70"
+      aria-label="Joylashuvimni yangilash">
+      <span id="locate-btn-icon"
+        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 text-[14px] leading-none shadow-[0_0_18px_-4px_rgba(16,185,129,0.95)]">📍</span>
+      <span id="locate-btn-label" class="min-w-0 truncate leading-none">Joylashuvimni yangilash</span>
+    </button>
+
+    <button id="ghost-btn" type="button"
+      class="pointer-events-auto flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-purple-600/95 via-fuchsia-600/95 to-indigo-600/95 px-3.5 text-[11px] font-extrabold text-white shadow-[0_16px_34px_-18px_rgba(168,85,247,0.95)] ring-1 ring-white/20 backdrop-blur-xl transition active:scale-[0.97]"
+      aria-label="Sharpa rejimi (Premium)" aria-haspopup="dialog" aria-controls="ghost-modal">
+      <span class="text-[14px] leading-none">👻</span>
+      <span class="leading-none">Sharpa<span class="hidden min-[430px]:inline"> (Premium)</span></span>
+    </button>
+  </div>
+
+  <!-- Doiralar boshqaruvi: ulashish, takliflar, a'zolar, yangi doira -->
+  <div id="circles-modal"
+    class="fixed inset-0 z-[900] hidden gm-veil items-end justify-center bg-gray-950/75 backdrop-blur-md sm:items-center sm:p-5"
+    role="dialog" aria-modal="true" aria-labelledby="circles-title">
+    <div
+      class="gm-modal-card no-scrollbar gm-fade-in max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-[26px] p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] sm:rounded-[26px]">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h2 id="circles-title" class="text-[17px] font-extrabold leading-tight tracking-tight text-white">🧩
+            Doiralar</h2>
+          <p class="mt-1 text-[11.5px] leading-relaxed text-gray-400">Rejimni tanlang — xaritada faqat shu doira
+            a'zolari ko'rinadi.</p>
+        </div>
+        <button id="circles-close" type="button" aria-label="Yopish" class="gm-close">✕</button>
+      </div>
+
+      <div class="mt-4 rounded-2xl bg-white/[0.04] p-3.5 ring-1 ring-white/10">
+        <div class="flex items-center gap-3">
+          <span id="circle-current-emoji"
+            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/[0.06] text-xl leading-none ring-1 ring-white/10">🏠</span>
+          <div class="min-w-0 flex-1">
+            <p id="circle-current-name" class="truncate text-sm font-extrabold leading-tight text-white">Oila</p>
+            <p id="circle-current-meta" class="mt-0.5 truncate text-[11px] text-gray-400">Yuklanmoqda…</p>
+          </div>
+          <button id="circle-sharing-btn" type="button" aria-pressed="true"
+            class="shrink-0 rounded-full bg-emerald-400/15 px-3 py-1.5 text-[11px] font-extrabold text-emerald-300 ring-1 ring-emerald-400/40 transition active:scale-95">Ulashish</button>
+        </div>
+        <p id="circle-sharing-hint" class="mt-2 text-[10.5px] leading-snug text-gray-500"></p>
+        <div class="mt-2.5 flex gap-2">
+          <button id="circle-link-btn" type="button"
+            class="flex-1 rounded-xl bg-white/[0.06] px-3 py-2 text-[11.5px] font-bold text-gray-200 ring-1 ring-white/10 transition hover:bg-white/10 active:scale-[0.98]">🔗
+            Taklif havolasi</button>
+          <button id="circle-delete-btn" type="button"
+            class="hidden shrink-0 rounded-xl bg-rose-500/10 px-3 py-2 text-[11.5px] font-bold text-rose-300 ring-1 ring-rose-400/30 transition hover:bg-rose-500/15 active:scale-[0.98]">🗑
+            O'chirish</button>
+        </div>
+      </div>
+
+      <div id="circle-invites-wrap" class="mt-4 hidden">
+        <p class="text-[11px] font-extrabold uppercase tracking-wide text-amber-300">🔔 Kelgan takliflar</p>
+        <p class="mt-0.5 text-[10.5px] leading-snug text-gray-500">Tasdiqlasangiz, a'zo shu doirada bir-birini
+          ko'radi.</p>
+        <ul id="circle-invites" class="mt-2 space-y-2"></ul>
+      </div>
+
+      <div id="circle-members-block" class="mt-4">
+        <p class="text-[11px] font-extrabold uppercase tracking-wide text-gray-400">Doiradagilar</p>
+        <ul id="circle-members" class="mt-2 space-y-2"></ul>
+        <p id="circle-members-empty"
+          class="mt-2 rounded-xl border border-dashed border-white/10 px-3 py-2 text-center text-[11px] font-medium text-gray-500">
+          Hozircha a'zo yo'q — pastdan taklif qiling.</p>
+
+        <div class="mt-3 flex items-center gap-2">
+          <input id="circle-invite-input" type="search" placeholder="@username yoki ism…" autocomplete="off"
+            class="gm-field min-w-0 flex-1">
+          <button id="circle-invite-search" type="button"
+            class="shrink-0 rounded-xl bg-white/10 px-3 py-2 text-[11px] font-extrabold text-gray-100 ring-1 ring-white/10 transition hover:bg-white/15 active:scale-95 disabled:opacity-50">Qidirish</button>
+        </div>
+        <ul id="circle-invite-results" class="no-scrollbar mt-2 hidden max-h-44 space-y-1.5 overflow-y-auto"></ul>
+      </div>
+
+      <div class="mt-5 border-t border-white/10 pt-4">
+        <p class="text-[11px] font-extrabold uppercase tracking-wide text-gray-400">Yangi doira</p>
+        <input id="circle-name-input" type="text" maxlength="40" placeholder="Nomi (masalan, Kursdoshlar)"
+          autocomplete="off" class="gm-field mt-2">
+        <div id="circle-emoji-row" class="mt-2 flex flex-wrap gap-1.5"></div>
+        <button id="circle-create-btn" type="button"
+          class="mt-2.5 w-full rounded-xl bg-gradient-to-r from-emerald-400 to-teal-400 px-4 py-2.5 text-[13px] font-extrabold text-gray-950 shadow-lg shadow-emerald-500/20 transition active:scale-[0.98]">➕
+          Doira yaratish</button>
+      </div>
+
+      <p id="circles-status" class="mt-3 min-h-[1rem] text-center text-[11px] font-medium text-gray-400"></p>
+    </div>
+  </div>
+
+  <div id="sheet-backdrop" class="fixed inset-0 z-[600] hidden bg-gray-950/60 opacity-0 transition-opacity duration-300">
   </div>
 
   <section id="bottom-sheet"
-    class="bottom-sheet fixed bottom-0 left-0 right-0 z-[700] rounded-t-3xl bg-gray-900/95 p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-2xl ring-1 ring-white/10 backdrop-blur-xl"
+    class="bottom-sheet gm-modal-card fixed bottom-0 left-0 right-0 z-[700] rounded-t-[26px] p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]"
     role="dialog" aria-modal="true" aria-label="Foydalanuvchi ma'lumotlari">
-    <div class="mx-auto mb-4 h-1.5 w-12 rounded-full bg-white/20"></div>
+    <div class="mx-auto mb-4 h-1 w-10 rounded-full bg-white/20"></div>
 
     <div class="flex items-center gap-4">
       <img id="sheet-avatar" src="" alt=""
-        class="h-16 w-16 shrink-0 rounded-full border-4 border-gray-700 bg-gray-800 object-cover">
+        class="h-16 w-16 shrink-0 rounded-full border-2 border-white/15 bg-gray-800 object-cover shadow-[0_10px_26px_-14px_rgba(0,0,0,0.9)]">
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-1.5">
           <p id="sheet-name" class="truncate text-lg font-extrabold leading-tight text-white">Ism</p>
@@ -518,25 +835,26 @@
     </button>
 
     <button id="sheet-close" type="button"
-      class="mt-2 w-full rounded-2xl bg-white/5 px-4 py-2.5 text-sm font-semibold text-gray-300 transition hover:bg-white/10 active:scale-[0.99]">
+      class="mt-3 w-full rounded-xl bg-white/[0.06] px-4 py-2.5 text-[13px] font-semibold text-gray-300 ring-1 ring-white/10 transition hover:bg-white/10 active:scale-[0.99]">
       Yopish
     </button>
   </section>
 
   <div id="ghost-modal"
-    class="fixed inset-0 z-[900] hidden items-center justify-center bg-black/70 p-5 backdrop-blur-sm" role="dialog"
+    class="fixed inset-0 z-[900] hidden gm-veil items-center justify-center bg-gray-950/75 p-5 backdrop-blur-md" role="dialog"
     aria-modal="true" aria-labelledby="ghost-title">
-    <div
-      class="w-full max-w-sm rounded-3xl bg-gradient-to-b from-purple-950/95 to-gray-900 p-6 shadow-2xl ring-1 ring-purple-500/30">
-      <div class="text-center text-5xl leading-none">👻</div>
-      <h2 id="ghost-title" class="mt-4 text-center text-xl font-extrabold text-white">
+    <div class="gm-modal-card gm-modal-accent w-full max-w-sm rounded-[26px] p-6 text-center">
+      <div
+        class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-purple-500/15 text-3xl leading-none ring-1 ring-purple-300/25">
+        👻</div>
+      <h2 id="ghost-title" class="mt-4 text-center text-xl font-extrabold tracking-tight text-white">
         Sharpa <span class="text-purple-300">(Premium)</span>
       </h2>
       <p class="mt-3 text-center text-sm leading-relaxed text-gray-300">
         Tez orada: xaritada ko'rinmasdan do'stlarni kuzatish. Hozircha
         <span class="font-semibold text-purple-200">«Hech kimga»</span> rejimini sinab ko'ring.
       </p>
-      <div class="mt-5 space-y-2 rounded-2xl bg-black/25 p-3 text-xs text-purple-200/90 ring-1 ring-white/5">
+      <div class="mt-5 space-y-2 rounded-2xl bg-black/25 p-3 text-xs text-purple-200/90 ring-1 ring-white/10">
         <p class="flex items-center gap-2"><span>🫥</span> Xaritada ko'rinmaslik</p>
         <p class="flex items-center gap-2"><span>👀</span> Do'stlarni anonim kuzatish</p>
         <p class="flex items-center gap-2"><span>⚡</span> Premium foydalanuvchilar uchun</p>
@@ -549,23 +867,23 @@
   </div>
 
   <div id="settings-modal"
-    class="fixed inset-0 z-[900] hidden items-center justify-center bg-black/70 p-5 backdrop-blur-sm" role="dialog"
+    class="fixed inset-0 z-[900] hidden gm-veil items-center justify-center bg-gray-950/75 p-5 backdrop-blur-md" role="dialog"
     aria-modal="true" aria-labelledby="settings-title">
-    <div class="no-scrollbar max-h-[85vh] w-full max-w-sm overflow-y-auto rounded-3xl bg-gray-900 p-6 shadow-2xl ring-1 ring-white/10">
+    <div class="gm-modal-card no-scrollbar max-h-[85vh] w-full max-w-sm overflow-y-auto rounded-[26px] p-5">
       <div class="flex items-start justify-between gap-3">
         <div>
-          <h2 id="settings-title" class="text-lg font-extrabold text-white">⚙️ Maxfiylik</h2>
-          <p class="mt-1 text-xs leading-relaxed text-gray-400">Kim sizni ko'rishini o'zingiz tanlaysiz 👇</p>
+          <h2 id="settings-title" class="text-[17px] font-extrabold leading-tight tracking-tight text-white">⚙️ Maxfiylik</h2>
+          <p class="mt-1 text-[11.5px] leading-relaxed text-gray-400">Kim sizni ko'rishini o'zingiz tanlaysiz 👇</p>
         </div>
         <button id="settings-close" type="button" aria-label="Yopish"
-          class="rounded-full bg-white/10 px-2.5 py-1 text-sm font-bold text-gray-300 transition hover:bg-white/15 active:scale-95">
+          class="gm-close">
           ✕
         </button>
       </div>
 
       <div class="mt-5 space-y-2">
         <label
-          class="visibility-option flex cursor-pointer items-start gap-3 rounded-2xl bg-white/5 p-3.5 ring-1 ring-white/5 transition">
+          class="visibility-option flex cursor-pointer items-start gap-3 rounded-2xl bg-white/[0.04] p-3.5 ring-1 ring-white/10 transition">
           <input type="radio" name="visibility" value="all" class="mt-0.5 h-4 w-4 shrink-0 accent-indigo-500">
           <span class="min-w-0 flex-1">
             <span class="block text-sm font-semibold text-gray-100">Hammaga 🌍</span>
@@ -573,7 +891,7 @@
           </span>
         </label>
         <label
-          class="visibility-option flex cursor-pointer items-start gap-3 rounded-2xl bg-white/5 p-3.5 ring-1 ring-white/5 transition">
+          class="visibility-option flex cursor-pointer items-start gap-3 rounded-2xl bg-white/[0.04] p-3.5 ring-1 ring-white/10 transition">
           <input type="radio" name="visibility" value="friends" class="mt-0.5 h-4 w-4 shrink-0 accent-indigo-500">
           <span class="min-w-0 flex-1">
             <span class="block text-sm font-semibold text-gray-100">Faqat do'stlarga 🤝</span>
@@ -581,7 +899,7 @@
           </span>
         </label>
         <label
-          class="visibility-option flex cursor-pointer items-start gap-3 rounded-2xl bg-white/5 p-3.5 ring-1 ring-white/5 transition">
+          class="visibility-option flex cursor-pointer items-start gap-3 rounded-2xl bg-white/[0.04] p-3.5 ring-1 ring-white/10 transition">
           <input type="radio" name="visibility" value="none" class="mt-0.5 h-4 w-4 shrink-0 accent-indigo-500">
           <span class="min-w-0 flex-1">
             <span class="block text-sm font-semibold text-gray-100">Hech kimga 🚫</span>
@@ -645,18 +963,18 @@
   </div>
 
   <div id="vibe-modal"
-    class="fixed inset-0 z-[900] hidden items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-5"
+    class="fixed inset-0 z-[900] hidden gm-veil items-end justify-center bg-gray-950/75 backdrop-blur-md sm:items-center sm:p-5"
     role="dialog" aria-modal="true" aria-labelledby="vibe-title">
     <div
-      class="no-scrollbar gm-fade-in max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-gray-900 p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-2xl ring-1 ring-white/10 sm:rounded-3xl">
+      class="gm-modal-card no-scrollbar gm-fade-in max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-[26px] p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] sm:rounded-[26px]">
       <div class="flex items-start justify-between gap-3">
         <div>
-          <h2 id="vibe-title" class="text-lg font-extrabold text-white">✨ Kayfiyat</h2>
-          <p class="mt-1 text-xs leading-relaxed text-gray-400">Do'stlaringiz xaritada nima
+          <h2 id="vibe-title" class="text-[17px] font-extrabold leading-tight tracking-tight text-white">✨ Kayfiyat</h2>
+          <p class="mt-1 text-[11.5px] leading-relaxed text-gray-400">Do'stlaringiz xaritada nima
             qilayotganingizni ko'radi.</p>
         </div>
         <button id="vibe-close" type="button" aria-label="Yopish"
-          class="rounded-full bg-white/10 px-2.5 py-1 text-sm font-bold text-gray-300 transition hover:bg-white/15 active:scale-95">
+          class="gm-close">
           ✕
         </button>
       </div>
@@ -683,7 +1001,7 @@
       </div>
       <div class="relative mt-2.5">
         <div id="vibe-emoji-panel"
-          class="absolute bottom-full left-0 z-20 mb-2 hidden w-full rounded-2xl bg-gray-800/95 p-2 shadow-2xl ring-1 ring-white/10 backdrop-blur">
+          class="absolute bottom-full left-0 z-20 mb-2 hidden w-full rounded-2xl bg-gray-900/95 p-2 shadow-2xl ring-1 ring-white/10 backdrop-blur-xl">
           <div id="vibe-emoji-grid" class="grid grid-cols-6 gap-1"></div>
         </div>
         <div class="flex items-center gap-2">
@@ -694,7 +1012,7 @@
           </button>
           <input id="vibe-text" type="text" maxlength="60" autocomplete="off"
             placeholder="Yoki o'zingiz yozing…"
-            class="w-full rounded-xl bg-white/5 px-3.5 py-2.5 text-sm font-medium text-white placeholder-gray-500 ring-1 ring-white/10 outline-none focus:ring-2 focus:ring-amber-400/60">
+            class="gm-field">
         </div>
       </div>
 
@@ -749,16 +1067,16 @@
   </div>
 
   <div id="recap-modal"
-    class="fixed inset-0 z-[900] hidden items-center justify-center bg-black/70 p-5 backdrop-blur-sm" role="dialog"
+    class="fixed inset-0 z-[900] hidden gm-veil items-center justify-center bg-gray-950/75 p-5 backdrop-blur-md" role="dialog"
     aria-modal="true" aria-labelledby="recap-title">
     <div
-      class="gm-fade-in w-full max-w-sm overflow-hidden rounded-3xl bg-gradient-to-b from-indigo-950 via-gray-900 to-gray-900 shadow-2xl ring-1 ring-indigo-400/30">
+      class="gm-modal-card gm-modal-accent-indigo gm-fade-in w-full max-w-sm overflow-hidden rounded-[26px]">
       <div class="relative p-6">
         <button id="recap-close" type="button" aria-label="Yopish"
-          class="absolute right-4 top-4 rounded-full bg-white/10 px-2.5 py-1 text-sm font-bold text-gray-300 transition hover:bg-white/15 active:scale-95">
+          class="gm-close absolute right-4 top-4">
           ✕
         </button>
-        <h2 id="recap-title" class="text-2xl font-extrabold leading-tight text-white">📊 Haftalik xulosa
+        <h2 id="recap-title" class="text-xl font-extrabold leading-tight tracking-tight text-white">📊 Haftalik xulosa
         </h2>
         <p id="recap-period" class="mt-1 text-xs font-medium text-gray-400">So'nggi 7 kun</p>
 
@@ -772,23 +1090,23 @@
   </div>
 
   <div id="search-modal"
-    class="fixed inset-0 z-[900] hidden items-center justify-center bg-black/70 p-5 backdrop-blur-sm" role="dialog"
+    class="fixed inset-0 z-[900] hidden gm-veil items-center justify-center bg-gray-950/75 p-5 backdrop-blur-md" role="dialog"
     aria-modal="true" aria-labelledby="search-title">
-    <div class="flex max-h-[82vh] w-full max-w-md flex-col rounded-3xl bg-gray-900 p-5 shadow-2xl ring-1 ring-white/10">
+    <div class="gm-modal-card flex max-h-[82vh] w-full max-w-md flex-col rounded-[26px] p-5">
       <div class="flex items-start justify-between gap-3">
         <div>
-          <h2 id="search-title" class="text-lg font-extrabold text-white">🔍 Xaritadagi odamlar</h2>
-          <p class="mt-1 text-xs leading-relaxed text-gray-400">Ism yoki @username yozing — topilgan
+          <h2 id="search-title" class="text-[17px] font-extrabold leading-tight tracking-tight text-white">🔍 Xaritadagi odamlar</h2>
+          <p class="mt-1 text-[11.5px] leading-relaxed text-gray-400">Ism yoki @username yozing — topilgan
             odamga o'tib, do'stlashishingiz mumkin.</p>
         </div>
         <button id="search-close" type="button" aria-label="Yopish"
-          class="rounded-full bg-white/10 px-2.5 py-1 text-sm font-bold text-gray-300 transition hover:bg-white/15 active:scale-95">
+          class="gm-close">
           ✕
         </button>
       </div>
 
       <input id="search-input" type="search" placeholder="Ism yoki @username…" autocomplete="off"
-        class="mt-4 w-full rounded-xl bg-white/5 px-3.5 py-2.5 text-sm font-medium text-white placeholder-gray-500 ring-1 ring-white/10 outline-none focus:ring-2 focus:ring-indigo-400/60">
+        class="mt-4 gm-field">
 
       <p id="search-status" class="mt-4 text-center text-sm font-medium text-gray-400"></p>
       <ul id="search-results" class="no-scrollbar mt-3 -mx-1 flex-1 space-y-2 overflow-y-auto px-1 pb-1"></ul>
@@ -796,16 +1114,16 @@
   </div>
 
   <div id="friends-modal"
-    class="fixed inset-0 z-[900] hidden items-center justify-center bg-black/70 p-5 backdrop-blur-sm" role="dialog"
+    class="fixed inset-0 z-[900] hidden gm-veil items-center justify-center bg-gray-950/75 p-5 backdrop-blur-md" role="dialog"
     aria-modal="true" aria-labelledby="friends-title">
-    <div class="flex max-h-[82vh] w-full max-w-md flex-col rounded-3xl bg-gray-900 p-5 shadow-2xl ring-1 ring-white/10">
+    <div class="gm-modal-card flex max-h-[82vh] w-full max-w-md flex-col rounded-[26px] p-5">
       <div class="flex items-start justify-between gap-3">
         <div>
-          <h2 id="friends-title" class="text-lg font-extrabold text-white">👥 Do'stlar</h2>
-          <p id="friends-count" class="mt-1 text-xs text-gray-400">Do'stlar yuklanmoqda…</p>
+          <h2 id="friends-title" class="text-[17px] font-extrabold leading-tight tracking-tight text-white">👥 Do'stlar</h2>
+          <p id="friends-count" class="mt-1 text-[11.5px] text-gray-400">Do'stlar yuklanmoqda…</p>
         </div>
         <button id="friends-close" type="button" aria-label="Yopish"
-          class="rounded-full bg-white/10 px-2.5 py-1 text-sm font-bold text-gray-300 transition hover:bg-white/15 active:scale-95">
+          class="gm-close">
           ✕
         </button>
       </div>
@@ -849,7 +1167,7 @@
       </div>
 
       <input id="friends-search" type="search" placeholder="Ism yoki @username…" autocomplete="off"
-        class="mt-4 w-full rounded-xl bg-white/5 px-3.5 py-2.5 text-sm font-medium text-white placeholder-gray-500 ring-1 ring-white/10 outline-none focus:ring-2 focus:ring-indigo-400/60">
+        class="mt-4 gm-field">
 
       <p id="friends-empty" class="mt-4 text-center text-sm font-medium text-gray-400">Do'stlar yuklanmoqda…</p>
       <ul id="friends-list" class="no-scrollbar mt-3 -mx-1 flex-1 space-y-2 overflow-y-auto px-1 pb-1"></ul>
@@ -857,7 +1175,7 @@
   </div>
 
   <div id="empty-card"
-    class="fixed left-1/2 top-1/2 z-[450] hidden w-[min(90vw,22rem)] -translate-x-1/2 -translate-y-1/2 rounded-3xl bg-gray-900/95 p-5 text-center shadow-2xl ring-1 ring-white/10 backdrop-blur-md"
+    class="gm-modal-card z-[450] hidden rounded-[26px] p-5 text-center"
     role="dialog" aria-labelledby="empty-title">
     <div id="empty-emoji" class="text-4xl leading-none">🌍</div>
     <h2 id="empty-title" class="mt-3 text-base font-extrabold text-white"></h2>
@@ -906,10 +1224,10 @@
 
   <!-- Maxfiylik siyosati va rozilik (birinchi kirishda + sozlamalardan) -->
   <div id="privacy-gate"
-    class="privacy-gate fixed inset-0 z-[1200] hidden items-center justify-center px-4 py-[calc(env(safe-area-inset-top)+1rem)] backdrop-blur-xl transition-opacity duration-300 opacity-0"
+    class="privacy-gate fixed inset-0 z-[1200] hidden items-center justify-center px-4 py-[calc(env(safe-area-inset-top)+1rem)] backdrop-blur-xl transition-opacity duration-200 opacity-0"
     role="dialog" aria-modal="true" aria-labelledby="privacy-title" aria-describedby="privacy-intro">
     <div
-      class="privacy-card gm-fade-in no-scrollbar max-h-[88vh] w-full max-w-md overflow-y-auto rounded-[28px] border border-white/10 bg-white/[0.06] p-5 shadow-2xl backdrop-blur-2xl">
+      class="privacy-card gm-modal-card gm-fade-in no-scrollbar max-h-[88vh] w-full max-w-md overflow-y-auto rounded-[26px] p-5">
       <div class="flex items-start justify-between gap-3">
         <div class="flex items-center gap-3">
           <span
@@ -920,7 +1238,7 @@
           </div>
         </div>
         <button id="privacy-close" type="button" aria-label="Yopish"
-          class="hidden rounded-full bg-white/10 px-2.5 py-1 text-sm font-bold text-gray-300 transition hover:bg-white/15 active:scale-95">
+          class="gm-close hidden">
           ✕
         </button>
       </div>
@@ -995,7 +1313,7 @@
   </div>
 
   <div id="ad-modal"
-    class="fixed inset-0 z-[1100] hidden flex-col bg-black/95 backdrop-blur-sm" role="dialog" aria-modal="true"
+    class="fixed inset-0 z-[1100] hidden gm-veil flex-col bg-gray-950/95 backdrop-blur-md" role="dialog" aria-modal="true"
     aria-labelledby="ad-title">
     <div class="mx-auto flex h-full w-full max-w-md flex-col">
       <div class="flex items-center gap-2 px-4 pt-[calc(env(safe-area-inset-top)+0.9rem)]">
@@ -1003,12 +1321,12 @@
           <div id="ad-progress" class="h-full w-0 rounded-full bg-gradient-to-r from-amber-300 to-sky-400"></div>
         </div>
         <button id="ad-close" type="button" aria-label="Yopish"
-          class="rounded-full bg-white/10 px-2.5 py-1 text-sm font-bold text-gray-200 transition hover:bg-white/15 active:scale-95">
+          class="gm-close">
           ✕
         </button>
       </div>
       <div class="no-scrollbar mt-3 flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]">
-        <div class="overflow-hidden rounded-3xl bg-gray-900 ring-1 ring-white/10">
+        <div class="overflow-hidden rounded-[22px] bg-gray-900/80 ring-1 ring-white/10">
           <img id="ad-image" src="" alt=""
             class="max-h-[52vh] w-full object-cover">
         </div>
@@ -1025,7 +1343,7 @@
   </div>
 
   <div id="toasts"
-    class="pointer-events-none fixed left-1/2 top-[calc(env(safe-area-inset-top)+4.75rem)] z-[950] flex w-[min(92vw,26rem)] -translate-x-1/2 flex-col gap-2">
+    class="pointer-events-none fixed left-1/2 top-[calc(env(safe-area-inset-top)+12.1rem)] z-[950] flex w-[min(92vw,26rem)] -translate-x-1/2 flex-col gap-2">
   </div>
 
   <div id="boot-overlay"
@@ -1070,7 +1388,8 @@
         declineFriend: "/decline_friend",
         vibe: "/update_vibe",
         ads: "/ads",
-        recap: "/weekly_recap"
+        recap: "/weekly_recap",
+        circles: "/circles"
       };
 
       var RING = {
@@ -1107,8 +1426,10 @@
         friendRequestPending: false,
         locationPermission: "unknown",
         locationInFlight: false,
-        // Faol GPS kuzatuvi (watchPosition) identifikatori; null bo'lsa kuzatuv yo'q.
-        locationWatchId: null,
+        // Katta "Joylashuvimni yangilash" tugmasi hozir ishlayaptimi.
+        locationUpdateBusy: false,
+        // Bu sessiyada avtomatik GPS urinishi bo'lganmi (takroriy ruxsat so'ramaslik uchun).
+        locationAutoTried: false,
         // Oxirgi olingan koordinata — 30s sikl faqat shuni serverga yuboradi.
         lastCoords: null,
         lastSentCoords: null,
@@ -1141,7 +1462,21 @@
         adsLoaded: false,
         adAutoOpened: false,
         activeAd: null,
-        referral: null
+        referral: null,
+        // Doiralar: aktiv rejim, a'zolar va takliflar.
+        circles: [],
+        circlesLoaded: false,
+        activeCircleId: null,
+        activeCircle: null,
+        circlePending: [],
+        circleMembers: [],
+        circleInviteResults: [],
+        circleInviteBusy: false,
+        circleBusy: false,
+        newCircleEmoji: "🎉",
+        circleDeleteArmed: false,
+        circleLinkCache: null,
+        modeSignature: ""
       };
 
       var el = {
@@ -1182,6 +1517,8 @@
         privacyCopy: document.getElementById("privacy-copy"),
         privacyConsentNote: document.getElementById("privacy-consent-note"),
         locateButton: document.getElementById("locate-btn"),
+        locateButtonIcon: document.getElementById("locate-btn-icon"),
+        locateButtonLabel: document.getElementById("locate-btn-label"),
         friendsButton: document.getElementById("friends-btn"),
         friendsModal: document.getElementById("friends-modal"),
         friendsClose: document.getElementById("friends-close"),
@@ -1233,6 +1570,28 @@
         searchResults: document.getElementById("search-results"),
         adsStrip: document.getElementById("ads-strip"),
         adsList: document.getElementById("ads-list"),
+        modeList: document.getElementById("mode-list"),
+        circlesModal: document.getElementById("circles-modal"),
+        circlesClose: document.getElementById("circles-close"),
+        circleCurrentEmoji: document.getElementById("circle-current-emoji"),
+        circleCurrentName: document.getElementById("circle-current-name"),
+        circleCurrentMeta: document.getElementById("circle-current-meta"),
+        circleSharingBtn: document.getElementById("circle-sharing-btn"),
+        circleSharingHint: document.getElementById("circle-sharing-hint"),
+        circleLinkBtn: document.getElementById("circle-link-btn"),
+        circleDeleteBtn: document.getElementById("circle-delete-btn"),
+        circleInvitesWrap: document.getElementById("circle-invites-wrap"),
+        circleInvites: document.getElementById("circle-invites"),
+        circleMembersBlock: document.getElementById("circle-members-block"),
+        circleMembers: document.getElementById("circle-members"),
+        circleMembersEmpty: document.getElementById("circle-members-empty"),
+        circleInviteInput: document.getElementById("circle-invite-input"),
+        circleInviteSearch: document.getElementById("circle-invite-search"),
+        circleInviteResults: document.getElementById("circle-invite-results"),
+        circleNameInput: document.getElementById("circle-name-input"),
+        circleEmojiRow: document.getElementById("circle-emoji-row"),
+        circleCreateBtn: document.getElementById("circle-create-btn"),
+        circlesStatus: document.getElementById("circles-status"),
         vibeButton: document.getElementById("vibe-btn"),
         vibeDot: document.getElementById("vibe-dot"),
         vibeModal: document.getElementById("vibe-modal"),
@@ -2114,11 +2473,15 @@
       }
 
       function updateOnlineLabel(onlineCount, locatedCount) {
+        var circle = activeCircle();
+        var prefix = circle ? (circle.emoji || "👥") + " " : "";
         if (locatedCount === 0) {
-          el.onlineCount.textContent = "Hozircha hech kim ko'rinmayapti";
+          el.onlineCount.textContent = circle
+            ? prefix + "bo'sh — hech kim ko'rinmayapti"
+            : "Hozircha hech kim ko'rinmayapti";
           return;
         }
-        el.onlineCount.textContent = onlineCount + " onlayn · " + locatedCount + " kishi xaritada";
+        el.onlineCount.textContent = prefix + onlineCount + " onlayn · " + locatedCount + " kishi";
       }
 
       function renderUsers(users) {
@@ -2290,15 +2653,58 @@
         }, 320);
       }
 
+      var GM_CLOSE_MS = 170;
+
+      // Oyna ochilishi: kechiktirilgan yopilishni bekor qilib, ko'rinadigan qilamiz.
+      function revealModal(node) {
+        if (!node) {
+          return;
+        }
+        if (node.__gmCloseTimer) {
+          window.clearTimeout(node.__gmCloseTimer);
+          node.__gmCloseTimer = null;
+        }
+        node.classList.remove("gm-closing");
+        node.classList.remove("hidden");
+        node.classList.add("flex");
+      }
+
+      // Yopilish: avval 170ms chiqish animatsiyasi, keyin `hidden`.
+      function dismissModal(node, onDone) {
+        if (!node) {
+          if (typeof onDone === "function") {
+            onDone();
+          }
+          return;
+        }
+        if (node.classList.contains("hidden")) {
+          if (typeof onDone === "function") {
+            onDone();
+          }
+          return;
+        }
+        if (node.__gmCloseTimer) {
+          window.clearTimeout(node.__gmCloseTimer);
+        }
+        node.classList.add("gm-closing");
+        node.__gmCloseTimer = window.setTimeout(function () {
+          node.__gmCloseTimer = null;
+          node.classList.remove("gm-closing");
+          node.classList.add("hidden");
+          node.classList.remove("flex");
+          if (typeof onDone === "function") {
+            onDone();
+          }
+        }, GM_CLOSE_MS);
+      }
+
       function openGhostModal() {
-        el.ghostModal.classList.remove("hidden");
-        el.ghostModal.classList.add("flex");
+        revealModal(el.ghostModal);
         haptic("light");
       }
 
       function closeGhostModal() {
-        el.ghostModal.classList.add("hidden");
-        el.ghostModal.classList.remove("flex");
+        dismissModal(el.ghostModal);
       }
 
       async function authenticate(options) {
@@ -2371,32 +2777,12 @@
         return response;
       }
 
-      function showLocateButton() {
-        if (!el.locateButton) {
-          return;
-        }
-        el.locateButton.classList.remove("hidden");
-        el.locateButton.classList.add("flex");
-      }
-
-      function hideLocateButton() {
-        if (!el.locateButton) {
-          return;
-        }
-        el.locateButton.classList.add("hidden");
-        el.locateButton.classList.remove("flex");
-      }
-
       function applyLocationPermission(permission) {
         state.locationPermission = permission === "denied"
           ? "denied"
           : (permission === "granted" ? "granted" : "unknown");
-
-        if (state.locationPermission === "denied") {
-          showLocateButton();
-        } else if (state.locationPermission === "granted") {
-          hideLocateButton();
-        }
+        // Katta "Joylashuvimni yangilash" tugmasi doim ko'rinib turadi —
+        // rad etilgandan keyin ham foydalanuvchi qo'lda qayta urinishi mumkin.
       }
 
       function syncLocationPermission() {
@@ -2429,54 +2815,59 @@
         }
       }
 
-      function stopLocationWatch() {
-        if (state.locationWatchId === null) {
-          return;
-        }
-        try {
-          navigator.geolocation.clearWatch(state.locationWatchId);
-        } catch (error) {
-          /* jim o'tamiz */
-        }
-        state.locationWatchId = null;
-      }
-
-      // manual=true faqat foydalanuvchi 📍 tugmasini bosganda: ruxsatni qayta so'rashga ruxsat beriladi
-      function requestLocation(manual) {
+      // manual=true faqat foydalanuvchi "Joylashuvimni yangilash" tugmasini
+      // bosganda: ruxsatni qayta so'rashga ruxsat beriladi. done(success) —
+      // tugma holatini tiklash uchun bir marta chaqiriladi.
+      function requestLocation(manual, done) {
+        var finish = function (ok) {
+          if (typeof done === "function") {
+            done(ok);
+          }
+        };
         if (!state.token) {
-          return;
+          finish(false);
+          return false;
         }
         if (!navigator.geolocation) {
           toastOnce("no-geo", "Qurilmangiz geolokatsiyani qo'llab-quvvatlamaydi 😕", "error");
-          return;
+          finish(false);
+          return false;
         }
-        // Kuzatuv allaqachon ishlayapti — yangi ruxsat so'ramaymiz,
-        // faqat oxirgi ma'lum koordinatani yuboramiz.
-        if (state.locationWatchId !== null) {
-          if (manual) {
-            sendLastPosition();
-          }
-          return;
+        // Oldingi GPS so'rovi hali tugamagan bo'lsa, ustma-ust so'rov yubormaymiz.
+        if (state.locationInFlight) {
+          finish(false);
+          return false;
         }
         // Ruxsat rad etilgan bo'lsa, avtomatik so'rov jim turadi;
-        // faqat foydalanuvchi 📍 tugmasini bosganda qayta so'raymiz.
+        // faqat foydalanuvchi tugmani bosganda qayta so'raymiz.
         if (state.locationPermission === "denied" && !manual) {
-          return;
+          finish(false);
+          return false;
         }
         // Sahifa yashirin bo'lsa avtomatik so'rov yubormaymiz.
         if (!manual && document.hidden) {
-          return;
+          finish(false);
+          return false;
         }
-        // Avtomatik so'rovning qat'iy qoidasi:
-        //   * ruxsat aniq "granted" bo'lsa — jimgina kuzatuvni boshlaymiz, hech narsa so'ramaymiz;
-        //   * aks holda (denied/prompt/unknown) faqat sessiyadagi BIRINCHI urinish
-        //     ruxsat oynasini ko'rsatishi mumkin — taymer, focus yoki visibilitychange
-        //     hech qachon qayta so'ramaydi.
-        if (!manual && state.locationPermission !== "granted") {
-          if (state.locationAsked) {
-            return;
+        // Avtomatik urinish qat'iy cheklangan:
+        //   * sahifa ochilganda ko'pi bilan BIR marta chaqiriladi;
+        //   * ruxsat aniq "granted" bo'lmasa, sessiyada faqat birinchi urinish
+        //     ruxsat oynasini ko'rsatishi mumkin — taymer, focus yoki
+        //     visibilitychange hech qachon qayta chaqirmaydi;
+        //   * rad etilgandan keyin avtomatik urinish umuman bo'lmaydi.
+        if (!manual) {
+          if (state.locationAutoTried) {
+            finish(false);
+            return false;
           }
-          markLocationAsked();
+          if (state.locationPermission !== "granted") {
+            if (state.locationAsked) {
+              finish(false);
+              return false;
+            }
+            markLocationAsked();
+          }
+          state.locationAutoTried = true;
         }
         if (manual) {
           // Qo'lda urinishda avvalgi "denied" holatini tozalaymiz.
@@ -2487,38 +2878,76 @@
           markLocationAsked();
         }
 
-        // Ruxsat bir marta so'raladi, keyin koordinata doimiy kuzatiladi.
-        // 30s sikl getCurrentPosition()ni qayta chaqirmaydi (telefonda ruxsat
-        // oynasi qayta ochilmaydi) — faqat oxirgi koordinatani yuboradi.
-        state.locationWatchId = navigator.geolocation.watchPosition(
+        // Ruxsat oynasi faqat shu yerda ochiladi: ilova ochilganda bir marta
+        // yoki foydalanuvchi katta tugmani bosganda. Doimiy kuzatuv yo'q —
+        // 30s sikl getCurrentPosition() chaqirmaydi, shuning uchun telefonda
+        // ruxsat oynasi qayta chiqmaydi.
+        state.locationInFlight = true;
+        navigator.geolocation.getCurrentPosition(
           function (position) {
+            state.locationInFlight = false;
             applyLocationPermission("granted");
             handlePosition(position);
+            // Qo'lda yangilashda xarita markazi ham shu nuqtaga suriladi.
+            if (manual && state.map) {
+              state.map.setView(
+                [position.coords.latitude, position.coords.longitude],
+                Math.max(state.map.getZoom(), 15)
+              );
+            }
+            finish(true);
           },
           function (error) {
+            state.locationInFlight = false;
             if (error && error.code === 1) {
               applyLocationPermission("denied");
-              stopLocationWatch();
             }
+            finish(false);
             handleLocationError(error, manual);
           },
           {
             enableHighAccuracy: true,
             timeout: 12000,
-            maximumAge: 15000
+            maximumAge: manual ? 0 : 30000
           }
         );
+        return true;
+      }
+
+      function setLocateButtonBusy(busy) {
+        state.locationUpdateBusy = busy;
+        if (!el.locateButton) {
+          return;
+        }
+        el.locateButton.disabled = busy;
+        el.locateButton.classList.toggle("animate-pulse", busy);
+        if (el.locateButtonIcon) {
+          el.locateButtonIcon.textContent = busy ? "⏳" : "📍";
+        }
+        if (el.locateButtonLabel) {
+          el.locateButtonLabel.textContent = busy ? "Yangilanmoqda..." : "Joylashuvimni yangilash";
+        }
       }
 
       function handleLocateButton() {
+        if (state.locationUpdateBusy) {
+          return;
+        }
         haptic("light");
-        requestLocation(true);
+        setLocateButtonBusy(true);
+        var started = requestLocation(true, function (ok) {
+          setLocateButtonBusy(false);
+          if (ok) {
+            toast("Joylashuv yangilandi ✅");
+          }
+        });
+        if (!started) {
+          setLocateButtonBusy(false);
+        }
       }
 
-      function handlePosition(position) {
-        var lat = position.coords.latitude;
-        var lng = position.coords.longitude;
-
+      // Koordinatani lokal holatga (state, marker, joy nomi) yozadi.
+      function updatePositionState(lat, lng) {
         state.lastCoords = { lat: lat, lng: lng };
 
         setSelfMarker(lat, lng);
@@ -2527,11 +2956,16 @@
           state.me.lng = lng;
         }
         refreshMyPlace();
+      }
+
+      function handlePosition(position) {
+        var lat = position.coords.latitude;
+        var lng = position.coords.longitude;
+
+        updatePositionState(lat, lng);
 
         // Birinchi koordinatani darhol yuboramiz; keyingi yangilanishlar 30s siklida.
-        if (!state.lastSentCoords) {
-          sendPosition(lat, lng);
-        }
+        sendPosition(lat, lng);
       }
 
       function sendLastPosition() {
@@ -2548,7 +2982,11 @@
           var response = await apiFetch(API.updateLocation, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ lat: lat, lng: lng })
+            body: JSON.stringify({
+              lat: lat,
+              lng: lng,
+              circle_id: state.activeCircleId || null
+            })
           });
 
           if (!response.ok) {
@@ -2560,7 +2998,15 @@
           });
 
           if (data.status === "ignored") {
-            toastOnce("ghost-ignore", "Sharpa rejimi yoqilgan — joylashuvingiz saqlanmadi 👻");
+            if (data.reason === "circle_sharing_off") {
+              toastOnce(
+                "circle-sharing-off",
+                "Bu doirada ulashish o'chirilgan — joylashuv yuborilmadi",
+                "error"
+              );
+            } else {
+              toastOnce("ghost-ignore", "Sharpa rejimi yoqilgan — joylashuvingiz saqlanmadi 👻");
+            }
           }
         } catch (error) {
           console.error("update_location", error);
@@ -2591,7 +3037,18 @@
           return;
         }
         try {
-          var response = await apiFetch(API.users);
+          var usersUrl = API.users + (state.activeCircleId
+            ? "?circle_id=" + encodeURIComponent(state.activeCircleId)
+            : "");
+          var response = await apiFetch(usersUrl);
+          if (response.status === 404 && state.activeCircleId) {
+            // Doira o'chirilgan yoki endi bu hisobga tegishli emas — filtrni tozalaymiz.
+            state.activeCircleId = null;
+            state.activeCircle = null;
+            persistActiveCircle(null);
+            refreshCircles();
+            return refreshUsers();
+          }
           if (!response.ok) {
             if (response.status !== 401) {
               toastOnce("users-error", "Xaritadagi odamlarni yuklab bo'lmadi", "error");
@@ -2604,6 +3061,9 @@
           if (data.visibility && state.me) {
             state.me.visibility = data.visibility;
             renderVisibilityOptions();
+          }
+          if (data.circle) {
+            state.activeCircle = data.circle;
           }
           var users = Array.isArray(data.users) ? data.users : [];
           var myId = state.me ? state.me.telegram_id : null;
@@ -2624,6 +3084,674 @@
         } catch (error) {
           console.error("get_users", error);
           toastOnce("users-network", "Aloqa uzildi — xarita yangilanmadi 📡", "error");
+        }
+      }
+
+      // ------------------------------------------------------------------
+      // Doiralar (Circles): rejim almashtirgich, a'zolar va takliflar
+      // ------------------------------------------------------------------
+
+      var CIRCLE_EMOJIS = ["🏠", "🤝", "👨‍👩‍👧", "⚽", "🎓", "💼", "🎮", "🎉", "❤️", "🚗"];
+
+      function circleUrl(id, suffix) {
+        return API.circles + "/" + encodeURIComponent(id) + (suffix || "");
+      }
+
+      function activeCircle() {
+        if (!state.activeCircleId) {
+          return null;
+        }
+        return state.circles.filter(function (circle) {
+          return circle.id === state.activeCircleId;
+        })[0] || state.activeCircle;
+      }
+
+      function circleKindLabel(circle) {
+        if (!circle) {
+          return "";
+        }
+        if (circle.is_public_mode) {
+          return "Ommaviy rejim";
+        }
+        if (circle.kind === "family") {
+          return "Oila doirasi";
+        }
+        if (circle.kind === "friends") {
+          return "Do'stlar doirasi";
+        }
+        return "Shaxsiy doira";
+      }
+
+      function persistActiveCircle(id) {
+        try {
+          if (id) {
+            window.localStorage.setItem("gmCircleId", String(id));
+          } else {
+            window.localStorage.removeItem("gmCircleId");
+          }
+        } catch (error) {
+          /* localStorage yopiq bo'lsa jim o'tamiz */
+        }
+      }
+
+      function readStoredCircleId() {
+        try {
+          var raw = window.localStorage.getItem("gmCircleId");
+          var id = raw ? Number(raw) : 0;
+          return id > 0 ? id : null;
+        } catch (error) {
+          return null;
+        }
+      }
+
+      function applyCirclesState(data) {
+        if (!data || typeof data !== "object") {
+          return;
+        }
+        if (Array.isArray(data.circles)) {
+          state.circles = data.circles;
+          state.circlesLoaded = true;
+        }
+        if (Array.isArray(data.pending_invites)) {
+          state.circlePending = data.pending_invites;
+        }
+        renderModeStrip();
+        renderCircleSheet();
+      }
+
+      function renderModeStrip() {
+        if (!el.modeList) {
+          return;
+        }
+        var signature = state.circles.map(function (circle) {
+          return [circle.id, circle.name, circle.emoji, circle.is_sharing_enabled, circle.is_public_mode].join(":");
+        }).join("|") + "|" + (state.activeCircleId || 0) + "|" + state.circlePending.length;
+        if (signature === state.modeSignature) {
+          return;
+        }
+        state.modeSignature = signature;
+
+        var strips = state.circles.map(function (circle) {
+          var active = circle.id === state.activeCircleId;
+          var classes = active
+            ? "bg-emerald-400 text-gray-950 ring-emerald-300/70 shadow-[0_10px_24px_-14px_rgba(16,185,129,0.95)]"
+            : "bg-gray-950/70 text-gray-300 ring-white/10 backdrop-blur-xl";
+          var offDot = circle.is_public_mode && !circle.is_sharing_enabled
+            ? '<span class="h-1.5 w-1.5 rounded-full bg-amber-400"></span>'
+            : "";
+          return '<button type="button" data-circle-select="' + circle.id + '" aria-pressed="' +
+            (active ? "true" : "false") +
+            '" class="flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-extrabold ring-1 transition active:scale-95 ' +
+            classes + '"><span class="text-[12px] leading-none">' + escapeHtml(circle.emoji || "👥") +
+            '</span><span class="leading-none">' + escapeHtml(circle.name) + "</span>" + offDot +
+            "</button>";
+        }).join("");
+
+        var pendingDot = state.circlePending.length
+          ? '<span class="absolute -right-0.5 -top-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-400 text-[9px] font-extrabold leading-none text-gray-950 ring-2 ring-gray-950">' +
+            (state.circlePending.length > 9 ? "9+" : state.circlePending.length) + "</span>"
+          : "";
+        var plusButton = '<button type="button" id="circles-open-btn" aria-label="Doiralarni boshqarish" class="relative flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-gray-950/70 text-[15px] font-bold leading-none text-gray-200 ring-1 ring-white/10 backdrop-blur-xl transition active:scale-95">＋' +
+          pendingDot + "</button>";
+
+        if (!strips) {
+          strips = '<span class="whitespace-nowrap rounded-full bg-gray-950/60 px-3 py-1.5 text-[11px] font-bold text-gray-400 ring-1 ring-white/10 backdrop-blur-xl">Doiralar yuklanmoqda…</span>';
+        }
+        el.modeList.innerHTML = strips + plusButton;
+      }
+
+      async function refreshCircles() {
+        if (!state.token) {
+          return;
+        }
+        try {
+          var response = await apiFetch(API.circles);
+          if (!response.ok) {
+            return;
+          }
+          var data = await response.json().catch(function () {
+            return {};
+          });
+          state.circles = Array.isArray(data.circles) ? data.circles : [];
+          state.circlePending = Array.isArray(data.pending_invites) ? data.pending_invites : [];
+          state.circlesLoaded = true;
+
+          var stored = state.activeCircleId || readStoredCircleId();
+          var exists = state.circles.some(function (circle) {
+            return circle.id === stored;
+          });
+          if (!exists) {
+            var fallback = state.circles.filter(function (circle) {
+              return !circle.is_public_mode;
+            })[0] || state.circles[0] || null;
+            stored = fallback ? fallback.id : null;
+          }
+          state.activeCircleId = stored;
+          state.activeCircle = state.circles.filter(function (circle) {
+            return circle.id === stored;
+          })[0] || null;
+          persistActiveCircle(stored);
+          renderModeStrip();
+
+          if (el.circlesModal && !el.circlesModal.classList.contains("hidden")) {
+            loadCircleDetails();
+          }
+        } catch (error) {
+          console.error("circles", error);
+        }
+      }
+
+      function selectCircle(id) {
+        var nextId = Number(id) || null;
+        if (!nextId) {
+          return;
+        }
+        if (state.activeCircleId === nextId) {
+          openCirclesModal();
+          return;
+        }
+        state.activeCircleId = nextId;
+        state.activeCircle = state.circles.filter(function (circle) {
+          return circle.id === nextId;
+        })[0] || null;
+        state.circleMembers = [];
+        persistActiveCircle(nextId);
+        haptic("light");
+        renderModeStrip();
+        refreshUsers();
+        if (el.circlesModal && !el.circlesModal.classList.contains("hidden")) {
+          loadCircleDetails();
+        }
+      }
+
+      function renderCircleEmojiRow() {
+        if (!el.circleEmojiRow) {
+          return;
+        }
+        el.circleEmojiRow.innerHTML = CIRCLE_EMOJIS.map(function (emoji) {
+          var active = emoji === state.newCircleEmoji;
+          return '<button type="button" data-circle-emoji="' + emoji + '" aria-pressed="' +
+            (active ? "true" : "false") +
+            '" class="flex h-9 w-9 items-center justify-center rounded-xl text-base leading-none ring-1 transition active:scale-95 ' +
+            (active ? "bg-emerald-400/20 ring-emerald-400/50" : "bg-white/[0.04] ring-white/10") +
+            '">' + emoji + "</button>";
+        }).join("");
+      }
+
+      function renderCircleInviteResults() {
+        if (!el.circleInviteResults) {
+          return;
+        }
+        var results = state.circleInviteResults;
+        el.circleInviteResults.classList.toggle("hidden", results.length === 0);
+        el.circleInviteResults.innerHTML = results.map(function (user) {
+          return '<li class="flex items-center gap-2.5 rounded-xl bg-white/[0.04] p-2 ring-1 ring-white/10">' +
+            '<img src="' + escapeHtml(avatarFor(user)) + '" alt="" class="h-8 w-8 shrink-0 rounded-full bg-gray-800 object-cover">' +
+            '<div class="min-w-0 flex-1"><p class="truncate text-[12px] font-bold text-white">' +
+            escapeHtml(user.full_name || "Foydalanuvchi") + '</p><p class="truncate text-[10px] text-gray-400">' +
+            (user.username ? "@" + escapeHtml(user.username) : "username yo'q") + '</p></div>' +
+            '<button type="button" data-circle-invite="' + user.telegram_id +
+            '" class="shrink-0 rounded-lg bg-emerald-400/15 px-2.5 py-1.5 text-[10.5px] font-extrabold text-emerald-300 ring-1 ring-emerald-400/30 active:scale-95">➕ Taklif</button></li>';
+        }).join("");
+      }
+
+      function renderCirclePendingInvites() {
+        if (!el.circleInvites || !el.circleInvitesWrap) {
+          return;
+        }
+        el.circleInvitesWrap.classList.toggle("hidden", state.circlePending.length === 0);
+        el.circleInvites.innerHTML = state.circlePending.map(function (invite) {
+          var circle = invite.circle || {};
+          var owner = invite.owner || {};
+          return '<li class="rounded-xl bg-amber-400/10 p-2.5 ring-1 ring-amber-300/25">' +
+            '<div class="flex items-center gap-2.5">' +
+            '<span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/10 text-base leading-none">' +
+            escapeHtml(circle.emoji || "👥") + '</span>' +
+            '<div class="min-w-0 flex-1"><p class="truncate text-[12px] font-extrabold text-white">' +
+            escapeHtml(circle.name || "Doira") + '</p><p class="truncate text-[10.5px] text-amber-200/80">' +
+            escapeHtml(owner.full_name || "Taklif") + "</p></div></div>" +
+            '<div class="mt-2 grid grid-cols-2 gap-1.5">' +
+            '<button type="button" data-circle-respond="accept" data-circle-id="' + (circle.id || 0) +
+            '" class="rounded-lg bg-emerald-400 px-2 py-1.5 text-[11px] font-extrabold text-gray-950 active:scale-95">✅ Tasdiqlash</button>' +
+            '<button type="button" data-circle-respond="decline" data-circle-id="' + (circle.id || 0) +
+            '" class="rounded-lg bg-white/10 px-2 py-1.5 text-[11px] font-bold text-gray-200 ring-1 ring-white/10 active:scale-95">❌ Rad etish</button>' +
+            "</div></li>";
+        }).join("");
+      }
+
+      function renderCircleSheet() {
+        if (!el.circleCurrentName) {
+          return;
+        }
+        var circle = activeCircle();
+        if (!circle) {
+          el.circleCurrentName.textContent = "Doira yo'q";
+          el.circleCurrentMeta.textContent = "Pastdan yangi doira yarating";
+          el.circleSharingBtn.disabled = true;
+          el.circleMembers.innerHTML = "";
+          el.circleMembersEmpty.classList.remove("hidden");
+          el.circleLinkBtn.classList.add("hidden");
+          el.circleDeleteBtn.classList.add("hidden");
+          renderCirclePendingInvites();
+          return;
+        }
+
+        el.circleCurrentEmoji.textContent = circle.emoji || "👥";
+        el.circleCurrentName.textContent = circle.name;
+        var meta = circleKindLabel(circle);
+        if (!circle.is_public_mode) {
+          meta += " · " + (circle.member_count || 0) + " a'zo";
+          if (circle.pending_count) {
+            meta += " · " + circle.pending_count + " kutilmoqda";
+          }
+        }
+        el.circleCurrentMeta.textContent = meta;
+
+        var sharing = Boolean(circle.is_sharing_enabled);
+        el.circleSharingBtn.disabled = state.circleBusy;
+        el.circleSharingBtn.textContent = sharing ? "Ulashish yoniq" : "Ulashish o'chiq";
+        el.circleSharingBtn.setAttribute("aria-pressed", sharing ? "true" : "false");
+        el.circleSharingBtn.className = sharing
+          ? "shrink-0 rounded-full bg-emerald-400/15 px-3 py-1.5 text-[11px] font-extrabold text-emerald-300 ring-1 ring-emerald-400/40 transition active:scale-95 disabled:opacity-60"
+          : "shrink-0 rounded-full bg-rose-500/10 px-3 py-1.5 text-[11px] font-extrabold text-rose-300 ring-1 ring-rose-400/30 transition active:scale-95 disabled:opacity-60";
+
+        if (circle.is_public_mode) {
+          el.circleSharingHint.textContent = sharing
+            ? "Ommaviy rejim yoqilgan — barcha foydalanuvchilar sizni ko'radi."
+            : "Ommaviy rejim sukut bo'yicha o'chiq — yoqsangizgina begonalar ko'radi.";
+          el.circleLinkBtn.classList.add("hidden");
+        } else {
+          el.circleSharingHint.textContent = sharing
+            ? "Bu doirada joylashuvingiz a'zolarga ko'rinadi."
+            : "Bu doirada joylashuvingiz hech kimga ko'rinmaydi.";
+          el.circleLinkBtn.classList.remove("hidden");
+        }
+
+        var canDelete = circle.kind === "custom";
+        el.circleDeleteBtn.classList.toggle("hidden", !canDelete);
+        el.circleDeleteBtn.textContent = state.circleDeleteArmed ? "Ishonchingiz komilmi?" : "🗑 O'chirish";
+        el.circleMembersBlock.classList.toggle("hidden", Boolean(circle.is_public_mode));
+
+        el.circleMembers.innerHTML = state.circleMembers.map(function (member) {
+          return '<li class="flex items-center gap-2.5 rounded-xl bg-white/[0.04] p-2.5 ring-1 ring-white/10">' +
+            '<img src="' + escapeHtml(avatarFor(member)) + '" alt="" class="h-9 w-9 shrink-0 rounded-full bg-gray-800 object-cover">' +
+            '<div class="min-w-0 flex-1"><p class="truncate text-[12.5px] font-bold text-white">' +
+            escapeHtml(member.full_name || "Foydalanuvchi") + '</p><p class="truncate text-[10.5px] text-gray-400">' +
+            (member.username ? "@" + escapeHtml(member.username) : "username yo'q") + '</p></div>' +
+            '<button type="button" data-circle-remove="' + member.telegram_id +
+            '" aria-label="Doiradan chiqarish" class="shrink-0 rounded-full bg-white/[0.06] px-2.5 py-1.5 text-[10px] font-bold text-gray-300 ring-1 ring-white/10 active:scale-95">✕</button></li>';
+        }).join("");
+
+        if (circle.kind === "friends" && state.circleMembers.length) {
+          el.circleMembers.innerHTML += '<li class="px-1 text-[10px] leading-snug text-gray-500">Do\'stlaringiz avtomatik shu doirada ko\'rinadi.</li>';
+        }
+        el.circleMembersEmpty.textContent = circle.kind === "friends"
+          ? "Do'stlar avtomatik shu doirada ko'rinadi — qo'shimcha taklif shart emas."
+          : "Hozircha a'zo yo'q — pastdan taklif qiling.";
+        el.circleMembersEmpty.classList.toggle("hidden", state.circleMembers.length > 0);
+
+        renderCirclePendingInvites();
+        renderCircleInviteResults();
+      }
+
+      function openCirclesModal() {
+        revealModal(el.circlesModal);
+        state.circleDeleteArmed = false;
+        state.circleInviteResults = [];
+        state.circleMembers = [];
+        if (el.circleInviteInput) {
+          el.circleInviteInput.value = "";
+        }
+        renderCircleEmojiRow();
+        renderCircleSheet();
+        loadCircleDetails();
+        haptic("light");
+      }
+
+      function closeCirclesModal() {
+        dismissModal(el.circlesModal);
+      }
+
+      async function loadCircleDetails() {
+        var circle = activeCircle();
+        if (!circle) {
+          return;
+        }
+        try {
+          var response = await apiFetch(circleUrl(circle.id));
+          if (!response.ok) {
+            return;
+          }
+          var data = await response.json().catch(function () {
+            return {};
+          });
+          state.circleMembers = Array.isArray(data.members) ? data.members : [];
+          if (data.circle) {
+            state.circles = state.circles.map(function (item) {
+              return item.id === data.circle.id ? Object.assign({}, item, data.circle) : item;
+            });
+            state.activeCircle = state.circles.filter(function (item) {
+              return item.id === data.circle.id;
+            })[0] || circle;
+          }
+          renderCircleSheet();
+          renderModeStrip();
+        } catch (error) {
+          console.error("circle_details", error);
+        }
+      }
+
+      async function toggleCircleSharing() {
+        var circle = activeCircle();
+        if (!circle || state.circleBusy) {
+          return;
+        }
+        state.circleBusy = true;
+        renderCircleSheet();
+        try {
+          var response = await apiFetch(circleUrl(circle.id), {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ is_sharing_enabled: !circle.is_sharing_enabled })
+          });
+          var data = await response.json().catch(function () {
+            return {};
+          });
+          if (!response.ok) {
+            toast(typeof data.detail === "string" ? data.detail : "Doira yangilanmadi", "error");
+            haptic("error");
+            return;
+          }
+          toast(data.message || "Doira yangilandi");
+          haptic("light");
+          applyCirclesState(data);
+          refreshUsers();
+        } catch (error) {
+          console.error("circle_sharing", error);
+          toast("Aloqa uzildi — doira yangilanmadi", "error");
+        } finally {
+          state.circleBusy = false;
+          renderCircleSheet();
+        }
+      }
+
+      async function searchCircleUsers() {
+        if (state.circleInviteBusy) {
+          return;
+        }
+        var query = (el.circleInviteInput.value || "").trim();
+        if (!query) {
+          state.circleInviteResults = [];
+          renderCircleInviteResults();
+          return;
+        }
+        state.circleInviteBusy = true;
+        el.circleInviteSearch.disabled = true;
+        try {
+          var response = await apiFetch(
+            API.searchExceptions + "?q=" + encodeURIComponent(query)
+          );
+          var data = await response.json().catch(function () {
+            return {};
+          });
+          if (!response.ok) {
+            toast("Qidiruv ishlamadi", "error");
+            return;
+          }
+          var myId = state.me ? state.me.telegram_id : null;
+          state.circleInviteResults = (Array.isArray(data.users) ? data.users : []).filter(function (user) {
+            return user && user.telegram_id !== myId;
+          });
+          renderCircleInviteResults();
+          if (!state.circleInviteResults.length) {
+            toast("Hech kim topilmadi — @username ni tekshiring", "error");
+          }
+        } catch (error) {
+          console.error("circle_search", error);
+          toast("Qidiruvda aloqa uzildi", "error");
+        } finally {
+          state.circleInviteBusy = false;
+          el.circleInviteSearch.disabled = false;
+        }
+      }
+
+      async function inviteCircleUser(tgId) {
+        var circle = activeCircle();
+        if (!circle || !tgId || state.circleBusy) {
+          return;
+        }
+        state.circleBusy = true;
+        try {
+          var response = await apiFetch(circleUrl(circle.id, "/invite"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ target_tg_id: Number(tgId) })
+          });
+          var data = await response.json().catch(function () {
+            return {};
+          });
+          if (!response.ok) {
+            toast(typeof data.detail === "string" ? data.detail : "Taklif yuborilmadi", "error");
+            haptic("error");
+            return;
+          }
+          toast(data.message || "Taklif yuborildi");
+          haptic("success");
+          state.circleInviteResults = [];
+          el.circleInviteInput.value = "";
+          renderCircleInviteResults();
+          applyCirclesState(data);
+          loadCircleDetails();
+        } catch (error) {
+          console.error("circle_invite", error);
+          toast("Aloqa uzildi — taklif yuborilmadi", "error");
+        } finally {
+          state.circleBusy = false;
+          renderCircleSheet();
+        }
+      }
+
+      async function removeCircleMember(tgId) {
+        var circle = activeCircle();
+        if (!circle || !tgId || state.circleBusy) {
+          return;
+        }
+        state.circleBusy = true;
+        try {
+          var response = await apiFetch(
+            circleUrl(circle.id, "/members/" + encodeURIComponent(tgId)),
+            { method: "DELETE" }
+          );
+          var data = await response.json().catch(function () {
+            return {};
+          });
+          if (!response.ok) {
+            toast(typeof data.detail === "string" ? data.detail : "A'zo olib tashlanmadi", "error");
+            return;
+          }
+          toast(data.message || "A'zo olib tashlandi");
+          applyCirclesState(data);
+          loadCircleDetails();
+        } catch (error) {
+          console.error("circle_remove", error);
+          toast("Aloqa uzildi — amal bajarilmadi", "error");
+        } finally {
+          state.circleBusy = false;
+        }
+      }
+
+      async function respondCircleInvite(circleId, action) {
+        if (!circleId || state.circleBusy) {
+          return;
+        }
+        state.circleBusy = true;
+        try {
+          var response = await apiFetch(circleUrl(circleId, "/respond"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: action === "decline" ? "decline" : "accept" })
+          });
+          var data = await response.json().catch(function () {
+            return {};
+          });
+          if (!response.ok) {
+            toast(typeof data.detail === "string" ? data.detail : "Javob saqlanmadi", "error");
+            haptic("error");
+            return;
+          }
+          toast(data.message || "Javob saqlandi");
+          haptic("success");
+          applyCirclesState(data);
+          refreshCircles();
+          refreshUsers();
+        } catch (error) {
+          console.error("circle_respond", error);
+          toast("Aloqa uzildi — javob saqlanmadi", "error");
+        } finally {
+          state.circleBusy = false;
+          renderCircleSheet();
+        }
+      }
+
+      async function createNewCircle() {
+        if (state.circleBusy) {
+          return;
+        }
+        var name = (el.circleNameInput.value || "").trim();
+        if (!name) {
+          toast("Doira nomini yozing", "error");
+          el.circleNameInput.focus();
+          return;
+        }
+        state.circleBusy = true;
+        el.circleCreateBtn.disabled = true;
+        try {
+          var response = await apiFetch(API.circles, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: name, emoji: state.newCircleEmoji })
+          });
+          var data = await response.json().catch(function () {
+            return {};
+          });
+          if (!response.ok) {
+            toast(typeof data.detail === "string" ? data.detail : "Doira yaratilmadi", "error");
+            haptic("error");
+            return;
+          }
+          el.circleNameInput.value = "";
+          state.circleDeleteArmed = false;
+          applyCirclesState(data);
+          if (data.circle) {
+            state.activeCircleId = data.circle.id;
+            state.activeCircle = data.circle;
+            persistActiveCircle(data.circle.id);
+            renderModeStrip();
+            refreshUsers();
+          }
+          toast(data.message || "Doira yaratildi");
+          haptic("success");
+          loadCircleDetails();
+        } catch (error) {
+          console.error("circle_create", error);
+          toast("Aloqa uzildi — doira yaratilmadi", "error");
+        } finally {
+          state.circleBusy = false;
+          el.circleCreateBtn.disabled = false;
+          renderCircleSheet();
+        }
+      }
+
+      async function deleteActiveCircle() {
+        var circle = activeCircle();
+        if (!circle || circle.kind !== "custom" || state.circleBusy) {
+          return;
+        }
+        if (!state.circleDeleteArmed) {
+          state.circleDeleteArmed = true;
+          renderCircleSheet();
+          window.setTimeout(function () {
+            if (!state.circleDeleteArmed) {
+              return;
+            }
+            state.circleDeleteArmed = false;
+            if (el.circlesModal && !el.circlesModal.classList.contains("hidden")) {
+              renderCircleSheet();
+            }
+          }, 3000);
+          return;
+        }
+
+        state.circleDeleteArmed = false;
+        state.circleBusy = true;
+        try {
+          var response = await apiFetch(circleUrl(circle.id), { method: "DELETE" });
+          var data = await response.json().catch(function () {
+            return {};
+          });
+          if (!response.ok) {
+            toast(typeof data.detail === "string" ? data.detail : "Doira o'chirilmadi", "error");
+            return;
+          }
+          toast(data.message || "Doira o'chirildi");
+          haptic("success");
+          applyCirclesState(data);
+          await refreshCircles();
+          refreshUsers();
+          loadCircleDetails();
+        } catch (error) {
+          console.error("circle_delete", error);
+          toast("Aloqa uzildi — doira o'chirilmadi", "error");
+        } finally {
+          state.circleBusy = false;
+          renderCircleSheet();
+        }
+      }
+
+      async function shareCircleLink() {
+        var circle = activeCircle();
+        if (!circle || circle.is_public_mode) {
+          return;
+        }
+        try {
+          if (!state.circleLinkCache || state.circleLinkCache.id !== circle.id) {
+            var response = await apiFetch(circleUrl(circle.id, "/invite_link"));
+            var data = await response.json().catch(function () {
+              return {};
+            });
+            if (!response.ok || !data.invite_link) {
+              toast(data.message || "Havola tayyorlanmadi", "error");
+              return;
+            }
+            state.circleLinkCache = {
+              id: circle.id,
+              link: data.invite_link,
+              shareUrl: data.share_url || ""
+            };
+          }
+
+          var cached = state.circleLinkCache;
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(cached.link);
+              toast("Taklif havolasi nusxalandi 🔗");
+            }
+          } catch (error) {
+            /* clipboard yo'q — ulashish oynasi baribir ochiladi */
+          }
+
+          if (cached.shareUrl) {
+            if (tg && typeof tg.openTelegramLink === "function") {
+              tg.openTelegramLink(cached.shareUrl);
+            } else {
+              window.open(cached.shareUrl, "_blank");
+            }
+          } else {
+            toast(cached.link);
+          }
+        } catch (error) {
+          console.error("circle_link", error);
+          toast("Havolani olib bo'lmadi", "error");
         }
       }
 
@@ -2780,6 +3908,11 @@
         el.privacyDone.classList.toggle("hidden", consentMode);
         el.privacyConsentNote.classList.toggle("hidden", !consentMode);
         el.privacyCopy.textContent = "Nusxalash";
+        if (el.privacyGate.__gmCloseTimer) {
+          window.clearTimeout(el.privacyGate.__gmCloseTimer);
+          el.privacyGate.__gmCloseTimer = null;
+        }
+        el.privacyGate.classList.remove("gm-closing");
         el.privacyGate.classList.remove("hidden");
         el.privacyGate.classList.add("flex");
         // Kartadagi animatsiya har ochilishda qayta ishga tushadi.
@@ -2795,10 +3928,16 @@
           return;
         }
         el.privacyGate.classList.add("opacity-0");
-        window.setTimeout(function () {
+        el.privacyGate.classList.add("gm-closing");
+        if (el.privacyGate.__gmCloseTimer) {
+          window.clearTimeout(el.privacyGate.__gmCloseTimer);
+        }
+        el.privacyGate.__gmCloseTimer = window.setTimeout(function () {
+          el.privacyGate.__gmCloseTimer = null;
+          el.privacyGate.classList.remove("gm-closing");
           el.privacyGate.classList.add("hidden");
           el.privacyGate.classList.remove("flex");
-        }, 280);
+        }, 200);
       }
 
       function acceptPrivacy() {
@@ -2866,15 +4005,13 @@
         resetExceptionSearches();
         renderVisibilityExceptions();
         el.settingsStatus.textContent = "";
-        el.settingsModal.classList.remove("hidden");
-        el.settingsModal.classList.add("flex");
+        revealModal(el.settingsModal);
         loadVisibilityExceptions();
         haptic("light");
       }
 
       function closeSettingsModal() {
-        el.settingsModal.classList.add("hidden");
-        el.settingsModal.classList.remove("flex");
+        dismissModal(el.settingsModal);
       }
 
       async function saveVisibility(value) {
@@ -3388,8 +4525,7 @@
         el.friendsSearch.value = "";
         renderFriends();
         renderReferral();
-        el.friendsModal.classList.remove("hidden");
-        el.friendsModal.classList.add("flex");
+        revealModal(el.friendsModal);
         haptic("light");
         refreshFriends();
         refreshRequests();
@@ -3397,8 +4533,7 @@
       }
 
       function closeFriendsModal() {
-        el.friendsModal.classList.add("hidden");
-        el.friendsModal.classList.remove("flex");
+        dismissModal(el.friendsModal);
       }
 
       async function refreshFriends() {
@@ -3536,7 +4671,7 @@
       }
 
       function hideEmptyCard() {
-        el.emptyCard.classList.add("hidden");
+        dismissModal(el.emptyCard);
       }
 
       function renderEmptyState() {
@@ -3585,6 +4720,11 @@
           return '<li class="flex items-start gap-2 text-xs leading-snug text-gray-300">' +
             '<span class="mt-0.5 text-emerald-400">•</span><span>' + escapeHtml(step) + '</span></li>';
         }).join("");
+        if (el.emptyCard.__gmCloseTimer) {
+          window.clearTimeout(el.emptyCard.__gmCloseTimer);
+          el.emptyCard.__gmCloseTimer = null;
+        }
+        el.emptyCard.classList.remove("gm-closing");
         el.emptyCard.classList.remove("hidden");
       }
 
@@ -3830,8 +4970,7 @@
         state.searchQuery = "";
         el.searchInput.value = "";
         renderSearchResults();
-        el.searchModal.classList.remove("hidden");
-        el.searchModal.classList.add("flex");
+        revealModal(el.searchModal);
         window.setTimeout(function () {
           try {
             el.searchInput.focus();
@@ -3849,8 +4988,7 @@
         }
         state.searchSeq += 1;
         state.searchBusy = false;
-        el.searchModal.classList.add("hidden");
-        el.searchModal.classList.remove("flex");
+        dismissModal(el.searchModal);
       }
 
       function openSearchResult(telegramId) {
@@ -3886,8 +5024,8 @@
         if (document.visibilityState !== "visible") {
           return;
         }
-        // requestLocation o'zi ruxsat holatini tekshiradi: ruxsat berilmagan bo'lsa
-        // boshqa ruxsat so'ramaydi, faqat allaqachon berilgan bo'lsa joylashuvni yangilaydi.
+        // requestLocation avtomatik rejimda sessiyada ko'pi bilan bir marta ishlaydi:
+        // ruxsat berilmagan bo'lsa qayta so'ramaydi, 30s sikl esa GPS'ga tegmaydi.
         requestLocation();
         refreshUsers();
       }
@@ -4161,15 +5299,13 @@
           el.vibeRangeEnd.value = clockInput(new Date(now.getTime() + 2 * 3600000));
         }
         setVibeMode(state.vibeDurationMode);
-        el.vibeModal.classList.remove("hidden");
-        el.vibeModal.classList.add("flex");
+        revealModal(el.vibeModal);
         haptic("light");
       }
 
       function closeVibeModal() {
         closeEmojiPanel();
-        el.vibeModal.classList.add("hidden");
-        el.vibeModal.classList.remove("flex");
+        dismissModal(el.vibeModal);
       }
 
       async function saveVibe(quickText) {
@@ -4400,8 +5536,7 @@
           el.adCta.removeAttribute("href");
         }
 
-        el.adModal.classList.remove("hidden");
-        el.adModal.classList.add("flex");
+        revealModal(el.adModal);
         el.adProgress.style.transition = "none";
         el.adProgress.style.width = "0%";
         requestAnimationFrame(function () {
@@ -4415,8 +5550,7 @@
       }
 
       function closeAdModal() {
-        el.adModal.classList.add("hidden");
-        el.adModal.classList.remove("flex");
+        dismissModal(el.adModal);
         el.adProgress.style.transition = "none";
         el.adProgress.style.width = "0%";
         state.activeAd = null;
@@ -4473,8 +5607,7 @@
       }
 
       function openRecapModal() {
-        el.recapModal.classList.remove("hidden");
-        el.recapModal.classList.add("flex");
+        revealModal(el.recapModal);
         el.recapBody.innerHTML =
           '<p class="col-span-2 animate-pulse py-8 text-center text-xs text-gray-400">Yuklanmoqda…</p>';
         el.recapVibe.textContent = "Statistika yig'ilmoqda…";
@@ -4483,8 +5616,7 @@
       }
 
       function closeRecapModal() {
-        el.recapModal.classList.add("hidden");
-        el.recapModal.classList.remove("flex");
+        dismissModal(el.recapModal);
       }
 
       var ONBOARDING_KEY = "genimap_onboarding_v1";
@@ -4718,6 +5850,7 @@
           closeSearchModal();
           closeSettingsModal();
           closeFriendsModal();
+          closeCirclesModal();
           closeVibeModal();
           closeRecapModal();
           closeAdModal();
@@ -4726,6 +5859,77 @@
         document.addEventListener("visibilitychange", handleVisibilityChange);
         window.addEventListener("focus", handleWindowFocus);
         el.locateButton.addEventListener("click", handleLocateButton);
+
+        if (el.modeList) {
+          el.modeList.addEventListener("click", function (event) {
+            var selectButton = event.target.closest ? event.target.closest("[data-circle-select]") : null;
+            if (selectButton) {
+              selectCircle(selectButton.getAttribute("data-circle-select"));
+              return;
+            }
+            if (event.target.closest && event.target.closest("#circles-open-btn")) {
+              openCirclesModal();
+            }
+          });
+        }
+        if (el.circlesClose) {
+          el.circlesClose.addEventListener("click", closeCirclesModal);
+        }
+        if (el.circlesModal) {
+          el.circlesModal.addEventListener("click", function (event) {
+            if (event.target === el.circlesModal) {
+              closeCirclesModal();
+              return;
+            }
+            var emojiButton = event.target.closest ? event.target.closest("[data-circle-emoji]") : null;
+            if (emojiButton) {
+              state.newCircleEmoji = emojiButton.getAttribute("data-circle-emoji") || "🎉";
+              renderCircleEmojiRow();
+              haptic("light");
+              return;
+            }
+            var inviteButton = event.target.closest ? event.target.closest("[data-circle-invite]") : null;
+            if (inviteButton) {
+              inviteCircleUser(inviteButton.getAttribute("data-circle-invite"));
+              return;
+            }
+            var removeButton = event.target.closest ? event.target.closest("[data-circle-remove]") : null;
+            if (removeButton) {
+              removeCircleMember(removeButton.getAttribute("data-circle-remove"));
+              return;
+            }
+            var respondButton = event.target.closest ? event.target.closest("[data-circle-respond]") : null;
+            if (respondButton) {
+              respondCircleInvite(
+                respondButton.getAttribute("data-circle-id"),
+                respondButton.getAttribute("data-circle-respond")
+              );
+            }
+          });
+        }
+        if (el.circleInviteSearch) {
+          el.circleInviteSearch.addEventListener("click", searchCircleUsers);
+        }
+        if (el.circleInviteInput) {
+          el.circleInviteInput.addEventListener("keydown", function (event) {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              searchCircleUsers();
+            }
+          });
+        }
+        if (el.circleCreateBtn) {
+          el.circleCreateBtn.addEventListener("click", createNewCircle);
+        }
+        if (el.circleSharingBtn) {
+          el.circleSharingBtn.addEventListener("click", toggleCircleSharing);
+        }
+        if (el.circleDeleteBtn) {
+          el.circleDeleteBtn.addEventListener("click", deleteActiveCircle);
+        }
+        if (el.circleLinkBtn) {
+          el.circleLinkBtn.addEventListener("click", shareCircleLink);
+        }
 
         el.vibeButton.addEventListener("click", openVibeModal);
         el.vibeClose.addEventListener("click", closeVibeModal);
@@ -4915,16 +6119,19 @@
         requestLocation();
         renderVibeState();
         renderAds();
+        renderModeStrip();
+        await refreshCircles();
         refreshUsers();
         refreshFriends();
         refreshRequests();
         refreshAds();
         refreshReferral();
 
-        // Har 30 soniyada geolokatsiya qayta so'ralmaydi — faqat kuzatuvdagi
-        // oxirgi koordinata serverga yuboriladi. Kuzatuv yo'q bo'lsa jim turadi.
+        // Har 30 soniyada geolokatsiya qayta so'ralmaydi — faqat eng oxirgi
+        // ma'lum koordinata serverga yuboriladi. Koordinata yo'q bo'lsa jim turadi.
         state.timers.push(window.setInterval(sendLastPosition, 30000));
-        state.timers.push(window.setInterval(refreshUsers, 15000));
+        state.timers.push(window.setInterval(refreshUsers, 30000));
+        state.timers.push(window.setInterval(refreshCircles, 30000));
         state.timers.push(window.setInterval(refreshRequests, 20000));
       }
 

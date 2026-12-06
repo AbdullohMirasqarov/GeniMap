@@ -14,7 +14,7 @@ import logging
 import os
 import urllib.parse
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from aiogram import Bot, Dispatcher, F, Router, html
 from dotenv import load_dotenv
@@ -45,11 +45,15 @@ from database import (
     are_friends,
     create_ad,
     delete_ad,
+    ensure_default_circles,
     get_all_users,
+    get_circle,
     get_user_by_telegram_id,
+    invite_to_circle,
     is_pioneer,
     list_ads_with_stats,
     parse_referral_param,
+    respond_to_circle_invitation,
     session_scope,
     toggle_ad_active,
     upsert_user,
@@ -201,6 +205,88 @@ def build_share_url(invite_link: str) -> str:
     )
 
 
+# Doira taklif havolasi: `https://t.me/<bot>?start=circle_<id>`.
+CIRCLE_START_PREFIX = "circle_"
+
+
+def parse_circle_param(start_param: Optional[str]) -> Optional[int]:
+    """`circle_<id>` start parametridan doira ID'sini ajratadi."""
+    raw = (start_param or "").strip()
+    if not raw.startswith(CIRCLE_START_PREFIX):
+        return None
+    try:
+        circle_id = int(raw[len(CIRCLE_START_PREFIX) :])
+    except (TypeError, ValueError):
+        return None
+    if not 0 < circle_id <= 2_147_483_647:
+        return None
+    return circle_id
+
+
+async def build_circle_invite_link(circle_id: int) -> str:
+    """Doira uchun bot orqali ishlaydigan taklif havolasi."""
+    username = await get_bot_username()
+    if not username:
+        return ""
+    return f"https://t.me/{username}?start={CIRCLE_START_PREFIX}{int(circle_id)}"
+
+
+def _circle_invite_text(circle_name: str, circle_emoji: str, owner_name: str) -> str:
+    """Doira taklifi xabari matni (egasi va doira nomi bilan)."""
+    emoji = circle_emoji or "👥"
+    return (
+        f"{emoji} <b>{html.quote(owner_name)}</b> sizni "
+        f"«{html.quote(circle_name)}» doirasiga taklif qildi!\n\n"
+        "Tasdiqlasangiz, xaritada shu doirada bir-biringizni ko'rasiz."
+    )
+
+
+def _circle_invite_keyboard(circle_id: int, owner_id: int) -> InlineKeyboardMarkup:
+    """Taklifni tasdiqlash yoki rad etish tugmalari."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="✅ Tasdiqlash",
+                    callback_data=f"circle_accept_{int(circle_id)}_{int(owner_id)}",
+                ),
+                InlineKeyboardButton(
+                    text="❌ Rad etish",
+                    callback_data=f"circle_decline_{int(circle_id)}_{int(owner_id)}",
+                ),
+            ]
+        ]
+    )
+
+
+async def send_circle_invite(
+    *,
+    target_tg_id: int,
+    circle_name: str,
+    circle_emoji: str,
+    owner_name: str,
+    circle_id: int,
+    owner_id: int,
+) -> bool:
+    """Doira taklifini inline tugmalar bilan yuboradi.
+
+    Qaytaradi: `True` — xabar yetkazildi, `False` — yetkazilmadi.
+    """
+    try:
+        await bot.send_message(
+            chat_id=int(target_tg_id),
+            text=_circle_invite_text(circle_name, circle_emoji, owner_name),
+            reply_markup=_circle_invite_keyboard(circle_id, owner_id),
+            disable_web_page_preview=True,
+        )
+        return True
+    except TelegramAPIError as exc:
+        logger.warning(
+            "Doira taklifi yuborilmadi (chat_id=%s): %s", target_tg_id, exc
+        )
+        return False
+
+
 async def build_invite_view(telegram_id: int) -> tuple[str, InlineKeyboardMarkup]:
     """Taklif ekrani matni va klaviaturasini yig'adi."""
     link = await build_invite_link(telegram_id)
@@ -289,6 +375,53 @@ async def notify_referrer(referrer_tg_id: int, invited_name: str) -> None:
         logger.warning("Referal xabari yuborilmadi (chat_id=%s): %s", referrer_tg_id, exc)
 
 
+async def _send_circle_start_prompt(message: Message, tg_user: Any, circle_id: int) -> None:
+    """Doira taklif havolasi orqali kelganda tasdiqlash tugmalarini yuboradi."""
+    owner_id = 0
+    owner_name = "Do'stingiz"
+    circle_name = ""
+    circle_emoji = "👥"
+    invite_status = ""
+    error = ""
+
+    with session_scope() as session:
+        ensure_default_circles(session, int(tg_user.id))
+        circle = get_circle(session, int(circle_id))
+        if circle is None:
+            error = "Havola eskirgan — doira topilmadi."
+        elif int(circle.owner_id) == int(tg_user.id):
+            error = "Bu sizning shaxsiy doirangiz — taklif kerak emas."
+        else:
+            owner = get_user_by_telegram_id(session, int(circle.owner_id))
+            owner_id = int(circle.owner_id)
+            owner_name = owner.full_name if owner and owner.full_name else owner_name
+            circle_name = circle.name
+            circle_emoji = circle.emoji or "👥"
+            try:
+                _, invite_status = invite_to_circle(
+                    session, circle, owner_id, int(tg_user.id)
+                )
+            except ValueError as exc:
+                error = str(exc)
+
+    if error:
+        await message.answer(f"⚠️ {html.quote(error)}", reply_markup=_webapp_keyboard())
+        return
+
+    if invite_status == "already_member":
+        await message.answer(
+            f"✅ Siz allaqachon «{html.quote(circle_name)}» doiradasiz.",
+            reply_markup=_webapp_keyboard(),
+        )
+        return
+
+    await message.answer(
+        _circle_invite_text(circle_name, circle_emoji, owner_name),
+        reply_markup=_circle_invite_keyboard(circle_id, owner_id),
+        disable_web_page_preview=True,
+    )
+
+
 @router.message(CommandStart())
 async def cmd_start(message: Message) -> None:
     """/start — xush kelibsiz xabari va Mini App tugmasi.
@@ -305,6 +438,12 @@ async def cmd_start(message: Message) -> None:
         parts = message.text.split(maxsplit=1)
         if len(parts) > 1:
             start_param = parts[1].strip()
+
+    # `circle_<id>` havolasi — doiraga taklif oqimi referaldan ustuvor.
+    circle_id = parse_circle_param(start_param)
+    if circle_id is not None:
+        await _send_circle_start_prompt(message, tg_user, circle_id)
+        return
 
     referrer_tg_id: Optional[int] = None
     with session_scope() as session:
@@ -503,6 +642,90 @@ async def handle_accept_friend(callback: CallbackQuery) -> None:
             logger.info("Do'stlik xabarini tahrirlab bo'lmadi: %s", exc)
 
     await callback.answer()
+
+
+def _parse_circle_callback(data: str, prefix: str) -> Optional[tuple[int, int]]:
+    """`circle_accept_<circle_id>_<owner_id>` callback ma'lumotini ajratadi."""
+    raw = (data or "")[len(prefix) :]
+    parts = raw.split("_")
+    if len(parts) != 2:
+        return None
+    try:
+        circle_id = int(parts[0])
+        owner_id = int(parts[1])
+    except (TypeError, ValueError):
+        return None
+    if not (0 < circle_id <= 2_147_483_647):
+        return None
+    if not (0 < owner_id <= 9_007_199_254_740_991):
+        return None
+    return circle_id, owner_id
+
+
+async def _handle_circle_response(
+    callback: CallbackQuery, prefix: str, accept: bool
+) -> None:
+    """Doira taklifiga bot tugmasi orqali javob berish."""
+    if callback.from_user is None or not callback.data:
+        await callback.answer("Taklifni qayta ishlab bo'lmadi.", show_alert=True)
+        return
+
+    parsed = _parse_circle_callback(callback.data, prefix)
+    if parsed is None:
+        await callback.answer("Taklif ma'lumoti buzuq.", show_alert=True)
+        return
+
+    circle_id, owner_id = parsed
+    user_id = int(callback.from_user.id)
+    circle_name = ""
+    owner_name = "Do'stingiz"
+    responded = False
+
+    with session_scope() as session:
+        circle = get_circle(session, circle_id)
+        if circle is not None and int(circle.owner_id) == owner_id:
+            member = respond_to_circle_invitation(session, circle_id, user_id, accept)
+            responded = member is not None
+            circle_name = circle.name
+            owner = get_user_by_telegram_id(session, owner_id)
+            if owner is not None and owner.full_name:
+                owner_name = owner.full_name
+
+    if not responded:
+        await callback.answer(
+            "Taklif topilmadi — u allaqachon ko'rib chiqilgan.", show_alert=True
+        )
+        return
+
+    safe_circle = html.quote(circle_name)
+    safe_owner = html.quote(owner_name)
+    if accept:
+        text = (
+            f"🎉 Siz <b>{safe_circle}</b> doirasiga qo'shildingiz!\n\n"
+            f"Endi xaritada <b>{safe_owner}</b> va doira a'zolarini ko'rasiz."
+        )
+    else:
+        text = f"❌ <b>{safe_circle}</b> doirasiga taklif rad etildi."
+
+    if isinstance(callback.message, Message):
+        try:
+            await callback.message.edit_text(text, reply_markup=_webapp_keyboard())
+        except TelegramAPIError as exc:
+            logger.info("Doira taklif xabarini tahrirlab bo'lmadi: %s", exc)
+
+    await callback.answer("Doiraga qo'shildingiz" if accept else "Rad etildi")
+
+
+@router.callback_query(F.data.startswith("circle_accept_"))
+async def handle_circle_accept(callback: CallbackQuery) -> None:
+    """Doira taklifini qabul qilish tugmasi."""
+    await _handle_circle_response(callback, "circle_accept_", True)
+
+
+@router.callback_query(F.data.startswith("circle_decline_"))
+async def handle_circle_decline(callback: CallbackQuery) -> None:
+    """Doira taklifini rad etish tugmasi."""
+    await _handle_circle_response(callback, "circle_decline_", False)
 
 
 # ---------------------------------------------------------------------------
