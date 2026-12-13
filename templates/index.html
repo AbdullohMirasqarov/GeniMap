@@ -9,9 +9,10 @@
   <title>GeniMap — do'stlaringiz qayerda?</title>
 
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="/meeting-bridge.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
-    tailwind.config = {
+    if (window.tailwind) window.tailwind.config = {
       theme: {
         extend: {
           fontFamily: {
@@ -91,7 +92,7 @@
     /* CARTO `dark_all` o'z tungi palitrasi bilan keladi; qo'shimcha filtr
        tuman/ko'cha nomlarini xira qilib qo'yadi. Faqat yorug' zaxira qatlamni
        (OSM standart tile'lari) glassmorphism fonga moslab xiralashtiramiz. */
-    .leaflet-tile.tile-fallback {
+    .tile-fallback .leaflet-tile, .leaflet-tile.tile-fallback {
       filter: brightness(0.72) contrast(0.95) saturate(0.85);
     }
 
@@ -99,7 +100,7 @@
        rasmlariga (`.leaflet-tile`) qo'llanadi — marker, avatar va boshqa
        overlay'lar tegilmaydi. Inversiya nomlarni qorong'i fonda och rangda
        qoldiradi, ya'ni tuman/ko'cha yozuvlari o'qiladi. */
-    .leaflet-tile.tile-invert-dark {
+    .tile-invert-dark .leaflet-tile, .leaflet-tile.tile-invert-dark {
       filter: invert(0.94) hue-rotate(180deg) brightness(0.92) contrast(1.05) saturate(0.8);
     }
 
@@ -633,9 +634,73 @@
       scrollbar-width: none;
     }
   </style>
+  <style>
+    .gm-meeting-page{margin:0;background:#020617;color:#ecfdf5;font:16px/1.4 system-ui,sans-serif;min-height:100dvh;overflow:auto}
+    .gm-meeting-panel{box-sizing:border-box;min-height:100dvh;display:grid;grid-template-rows:auto minmax(230px,1fr) auto;max-width:1240px;margin:auto}
+    .gm-meeting-top{padding:max(15px, env(safe-area-inset-top)) clamp(16px,4vw,32px) 13px;display:flex;align-items:center;gap:12px;background:#020617}
+    .gm-meeting-logo{width:40px;height:40px;display:grid;place-items:center;border-radius:14px;background:#0e5548;color:#a7f3d0;flex:none;font-size:1.2rem}
+    .gm-meeting-titles{flex:1;min-width:0}
+    .gm-meeting-panel h1{font-size:clamp(1.25rem,4vw,1.65rem);font-weight:760;margin:0;letter-spacing:-.035em}
+    .gm-meeting-panel p{margin:0;color:#b6c8d9}
+    .gm-meeting-brand{font-size:.7rem;letter-spacing:.12em;font-weight:800;color:#6ee7bb}
+    #gm-meeting-map{min-height:230px;background:#0f172a;isolation:isolate;border-block:1px solid #233449}
+    #gm-meeting-map .leaflet-bottom.leaflet-right{bottom:6px;left:auto;right:8px}
+    #gm-meeting-map .leaflet-control-attribution{opacity:1;margin:0!important}
+    #gm-meeting-map .leaflet-bottom.leaflet-left{bottom:3px}
+    .gm-meeting-foot{padding:14px clamp(16px,4vw,32px) max(16px,env(safe-area-inset-bottom));display:grid;gap:8px;background:#020617}
+    #gm-meeting-time{color:#d1fae5;font-size:1rem;font-weight:700}
+    #gm-meeting-note,#gm-meeting-tiles-note{font-size:.84rem}
+    .gm-meeting-foot a,.gm-meeting-top button{border:1px solid #32584f;border-radius:12px;padding:9px 14px;color:#d1fae5;background:#12332e;font-weight:700;text-decoration:none;cursor:pointer}
+    .gm-meeting-foot a{justify-self:start}
+    .gm-meeting-top button{background:#111e2f;color:#e2e8f0;border-color:#2a4255}
+    .gm-meeting-dot{display:block;width:28px;height:28px;border:2px solid #ecfdf5;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#10b981;box-shadow:0 0 0 6px #10b98133,0 6px 20px #000a}
+    .gm-meeting-dot::after{content:"";position:absolute;inset:7px;background:#ecfdf5;border-radius:50%}
+    .gm-meeting-panel [hidden]{display:none!important}
+    .gm-meeting-panel.gm-unavailable{display:block}
+    .gm-meeting-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    .gm-meeting-tools button{border:1px solid #32584f;border-radius:12px;padding:9px 14px;color:#d1fae5;background:#12332e;font-weight:700;min-height:44px;cursor:pointer}
+    .gm-meeting-tools button:disabled{opacity:.6;cursor:default}
+    .gm-meeting-status{display:flex;gap:7px 14px;flex-wrap:wrap;font-size:.85rem;font-weight:650;color:#d1fae5}
+    #gm-meeting-action-note:not(:empty){font-size:.85rem;color:#cbd5e1}
+    .gm-pair-code{width:min(100%,255px);border:1px solid #32584f;border-radius:12px;padding:10px 12px;background:#101e2a;color:#d1fae5;font:700 1.45rem/1.3 monospace;letter-spacing:.14em}
+    .gm-friend-confirm{padding:10px 12px;border:1px solid #32584f;border-radius:12px;background:#101e2a;display:grid;gap:9px}
+  </style>
 </head>
 
 <body class="h-full overflow-hidden bg-gray-950 font-sans text-white antialiased">
+  <template id="meeting-preview-template">
+    <main class="gm-meeting-panel">
+      <header class="gm-meeting-top">
+        <span class="gm-meeting-logo" aria-hidden="true">📍</span>
+        <div class="gm-meeting-titles"><div class="gm-meeting-brand">GENIMAP × GENIMEET</div><h1>Uchrashuv joyi</h1></div>
+        <button type="button" id="gm-meeting-close">Yopish</button>
+      </header>
+      <div id="gm-meeting-map" role="region" aria-label="Tanlangan uchrashuv nuqtasi"></div>
+      <footer class="gm-meeting-foot">
+        <p id="gm-meeting-time" hidden></p>
+        <p id="gm-meeting-note">Bu uchrashuv nuqtasi. Jonli joylashuv ulashilmaydi.</p>
+        <p id="gm-meeting-tiles-note" role="status" hidden>Xarita fonini yuklab bo‘lmadi. Yo‘nalishni tashqi xaritada oching.</p>
+        <div class="gm-meeting-status" id="gm-meeting-status" aria-live="polite" hidden>
+          <span id="gm-meeting-self"></span><span id="gm-meeting-partner"></span>
+        </div>
+        <div id="gm-meeting-tools" class="gm-meeting-tools">
+          <button type="button" id="gm-meeting-arrive" hidden>Yetib keldim</button>
+          <a id="gm-meeting-directions" target="_blank" rel="noopener noreferrer" hidden>Yo‘nalishni ochish</a>
+          <button type="button" id="gm-meeting-friend" aria-controls="gm-friend-confirm" aria-expanded="false" hidden>Do‘stlik so‘rovi</button>
+          <button type="button" id="gm-meeting-retry" hidden>Qayta urinish</button>
+        </div>
+        <div id="gm-friend-confirm" class="gm-friend-confirm" hidden>
+          <p>So‘rovni sherigingiz GeniMap’da qabul qilishi kerak. Qabul qilgandan keyin ham joylashuv GeniMap maxfiylik sozlamalariga muvofiq ko‘rinadi.</p>
+          <div class="gm-meeting-tools"><button type="button" id="gm-friend-send">So‘rov yuborish</button><button type="button" id="gm-friend-cancel">Bekor qilish</button></div>
+        </div>
+        <p id="gm-meeting-action-note" role="status"></p>
+        <div id="gm-meeting-pair" class="gm-meeting-tools" hidden>
+          <input id="gm-pair-code" class="gm-pair-code" type="text" readonly aria-label="Sakkiz xonali tasdiqlash kodi">
+          <button type="button" id="gm-pair-copy">Nusxalash</button>
+        </div>
+      </footer>
+    </main>
+  </template>
 
   <div id="map" role="application" aria-label="GeniMap xaritasi"></div>
 
@@ -1813,15 +1878,12 @@
         }
       }
 
-      function initMap() {
-        if (state.map) {
-          return;
-        }
-        var map = L.map("map", {
+      // One map factory for both the regular app and the isolated meeting view.
+      function createGeniMap(element, centre, zoom, onTileTrouble) {
+        var map = L.map(element, {
           zoomControl: false,
           attributionControl: true
-        }).setView([41.311081, 69.240562], 12);
-
+        }).setView(centre, zoom);
         // Tungi glassmorphism uslubi: `dark_all` — tuman, ko'cha va joy
         // nomlari (label'lar) bilan. Qatlamlar zanjiri: asosiy CARTO uslubi →
         // kalitda cheklangan bo'lsa `voyager` (faqat tile'larga filtr) → OSM.
@@ -1861,24 +1923,37 @@
             detectRetina: entry.retina === false ? false : mapTiles.retina,
             className: entry.className || ""
           });
-          var tileErrors = 0;
-          layer.on("tileerror", function () {
-            tileErrors += 1;
-            // Bir-ikki tasodifiy xatoni kutamiz; ketma-ket yiqilsa — keyingi
-            // qatlamga o'tamiz ("API KEY REQUIRED" tile'lari ko'rinmaydi).
-            if (tileErrors < 6 || chainIndex >= tileChain.length - 1) {
-              return;
+          var tileErrors = 0, loaded = 0;
+          function fallback() {
+            if (index !== chainIndex) return;
+            if (index < tileChain.length - 1) {
+              map.removeLayer(layer);
+              activateTiles(index + 1);
+            } else if (onTileTrouble && !loaded) {
+              onTileTrouble(true);
             }
-            layer.off("tileerror");
-            map.removeLayer(layer);
-            activateTiles(chainIndex + 1);
+          }
+          layer.on("tileload", function () {
+            loaded++;
+            if (onTileTrouble) onTileTrouble(false);
+          });
+          layer.on("tileerror", function () {
+            if (++tileErrors >= 6) fallback();
+          });
+          layer.on("load", function () {
+            if (!loaded && tileErrors) fallback();
           });
           layer.addTo(map);
         }
         activateTiles(0);
 
-        L.control.zoom({ position: "bottomleft" }).addTo(map);
+        L.control.zoom({ position: "bottomleft", zoomInTitle: "Yaqinlashtirish", zoomOutTitle: "Uzoqlashtirish" }).addTo(map);
+        return map;
+      }
 
+      function initMap() {
+        if (state.map) return;
+        var map = createGeniMap("map", [41.311081, 69.240562], 12);
         state.map = map;
         map.on("click", closeVibeCapsule);
         window.setTimeout(function () {
@@ -6066,7 +6141,276 @@
         });
       }
 
+      async function openMeetingPreview() {
+        var tgStart = tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param;
+        var webStart = new URLSearchParams(window.location.search).get("tgWebAppStartParam");
+        var token = [tgStart, webStart].find(function (value) {
+          return typeof value === "string" && /^(gm1_|gm2_|gml_)/.test(value);
+        });
+        if (!token) return false;
+        var legacy = token.startsWith("gm1_");
+        var pairing = token.startsWith("gml_");
+        var template = document.getElementById("meeting-preview-template");
+        document.body.replaceChildren(template.content.cloneNode(true));
+        document.body.className = "gm-meeting-page";
+        if (tg) {
+          try {
+            tg.ready(); tg.expand();
+            if (tg.setHeaderColor) tg.setHeaderColor("#020617");
+            if (tg.setBackgroundColor) tg.setBackgroundColor("#020617");
+          } catch (_) {}
+        }
+        var get = function (id) { return document.getElementById(id); };
+        var note = get("gm-meeting-note");
+        var time = get("gm-meeting-time");
+        var actionNote = get("gm-meeting-action-note");
+        var status = get("gm-meeting-status");
+        var mapElement = get("gm-meeting-map");
+        var directions = get("gm-meeting-directions");
+        var arrive = get("gm-meeting-arrive");
+        var friend = get("gm-meeting-friend");
+        var retry = get("gm-meeting-retry");
+        var confirm = get("gm-friend-confirm");
+        var friendSend = get("gm-friend-send");
+        var friendCancel = get("gm-friend-cancel");
+        var tileNote = get("gm-meeting-tiles-note");
+        var heading = document.querySelector(".gm-meeting-titles h1");
+        var map = null, marker = null, mapConfig = null, lastPoint = "";
+        var stateNow = null, busy = false, friendOutcome = "";
+        var baseNote = "Bu uchrashuv nuqtasi. Jonli joylashuv ulashilmaydi.";
+        get("gm-meeting-close").addEventListener("click", function () {
+          if (tg && tg.initData && typeof tg.close === "function") tg.close();
+          else window.location.replace("/");
+        });
+        directions.addEventListener("click", function (event) {
+          if (tg && tg.initData && typeof tg.openLink === "function") {
+            try { tg.openLink(directions.href); event.preventDefault(); } catch (_) {}
+          }
+        });
+
+        function setMapVisible(visible) {
+          mapElement.hidden = !visible;
+          mapElement.parentElement.classList.toggle("gm-unavailable", !visible);
+          if (!visible && map) {
+            map.remove();
+            map = marker = null;
+            lastPoint = "";
+          }
+        }
+
+        async function drawMap(pin) {
+          if (!Number.isFinite(pin.lat) || !Number.isFinite(pin.lng) || pin.map_available === false) {
+            setMapVisible(false);
+            tileNote.hidden = true;
+            directions.hidden = true;
+            directions.removeAttribute("href");
+            return;
+          }
+          var point = [pin.lat, pin.lng], key = point.join(",");
+          directions.href = window.GeniMeeting.directions(pin);
+          directions.hidden = false;
+          if (lastPoint === key && map) return;
+          setMapVisible(true);
+          try {
+            if (!window.L) throw new Error("Leaflet unavailable");
+            if (!map) {
+              mapConfig = mapConfig || loadMapConfig();
+              await mapConfig;
+              map = createGeniMap(mapElement, point, 16, function (failed) { tileNote.hidden = !failed; });
+              var icon = L.divIcon({ className: "gm-icon", html: '<span class="gm-meeting-dot"></span>', iconSize: [28, 34], iconAnchor: [14, 34] });
+              marker = L.marker(point, { icon: icon, title: "Uchrashuv joyi", alt: "Uchrashuv joyi" }).addTo(map);
+              requestAnimationFrame(function () { if (map) map.invalidateSize(); });
+            } else {
+              map.setView(point, 16);
+              marker.setLatLng(point);
+            }
+            lastPoint = key;
+          } catch (_) {
+            setMapVisible(false);
+            tileNote.hidden = false;
+          }
+        }
+
+        if (legacy) {
+          var pin = window.GeniMeeting && window.GeniMeeting.decode(token);
+          if (!pin || pin.expired) {
+            note.textContent = pin ? "Uchrashuv havolasining muddati tugagan." : "Havola yaroqsiz. GeniMeet suhbatidan qayta oching.";
+            setMapVisible(false);
+            return true;
+          }
+          time.textContent = window.GeniMeeting.formatTime(pin.when);
+          time.hidden = false;
+          await drawMap(pin);
+          return true;
+        }
+
+        async function bridge(action, version) {
+          if (!tg || !tg.initData || tgStart !== token) {
+            var outside = new Error("Havolani Telegram ichida, GeniMeet’dan qayta oching.");
+            outside.status = 401;
+            throw outside;
+          }
+          var controller = new AbortController();
+          var timer = window.setTimeout(function () { controller.abort(); }, 7500);
+          try {
+            var body = { init_data: tg.initData, token: token, action: action };
+            if (Number.isInteger(version)) body.version = version;
+            var response = await fetch("/meet_bridge", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body), cache: "no-store", signal: controller.signal
+            });
+            var data = await response.json().catch(function () { return {}; });
+            if (!response.ok) {
+              var error = new Error(typeof data.detail === "string" ? data.detail : "So‘rov bajarilmadi. Qayta urinib ko‘ring.");
+              error.status = response.status;
+              throw error;
+            }
+            return data;
+          } catch (error) {
+            if (error.name === "AbortError" || error instanceof TypeError) {
+              throw new Error("GeniMeet bilan ulanish uzildi. Qayta urinib ko‘ring.");
+            }
+            throw error;
+          } finally {
+            window.clearTimeout(timer);
+          }
+        }
+
+        function setText(node, text) {
+          if (node.textContent !== text) node.textContent = text;
+        }
+
+        setMapVisible(false);
+        if (pairing) {
+          heading.textContent = "Hisoblarni bog‘lash";
+          note.textContent = "Kodni faqat o‘zingizning GeniMeet oynangizga kiriting. Uni boshqa odamlarga yubormang.";
+          var input = get("gm-pair-code");
+          var pairTools = get("gm-meeting-pair");
+          async function getCode() {
+            if (busy) return;
+            busy = true;
+            retry.disabled = true;
+            actionNote.textContent = "Kod olinmoqda…";
+            try {
+              var data = await bridge("pair");
+              if (!/^\d{8}$/.test(data.code || "")) throw new Error("Bog‘lash kodi topilmadi.");
+              input.value = data.code;
+              pairTools.hidden = false;
+              retry.hidden = true;
+              actionNote.textContent = "";
+            } catch (error) {
+              actionNote.textContent = error.message;
+              retry.hidden = error.status === 401;
+            } finally {
+              busy = false;
+              retry.disabled = false;
+            }
+          }
+          retry.addEventListener("click", getCode);
+          get("gm-pair-copy").addEventListener("click", async function () {
+            try {
+              await navigator.clipboard.writeText(input.value);
+              setText(actionNote, "Kod nusxalandi.");
+            } catch (_) {
+              input.focus();
+              input.select();
+              setText(actionNote, "Kodni belgiladim. Telefon menyusidan nusxalang.");
+            }
+          });
+          await getCode();
+          return true;
+        }
+
+        function setConfirm(open) {
+          confirm.hidden = !open;
+          friend.setAttribute("aria-expanded", String(open));
+        }
+
+        function updateButtons() {
+          arrive.disabled = busy;
+          friend.disabled = busy;
+          friendSend.disabled = busy;
+          friendCancel.disabled = busy;
+          retry.disabled = busy;
+          arrive.hidden = !(stateNow && stateNow.can_arrive && !stateNow.self_arrived);
+          friend.hidden = !(stateNow && stateNow.can_friend && !friendOutcome);
+          if (friend.hidden) setConfirm(false);
+        }
+
+        async function drawState(data) {
+          if (typeof data.title !== "string" || !Number.isSafeInteger(data.when) || !Number.isInteger(data.version)) {
+            throw new Error("GeniMeet uchrashuv holatini yubora olmadi.");
+          }
+          stateNow = data;
+          setText(heading, data.title);
+          setText(time, window.GeniMeeting.formatTime(data.when));
+          time.hidden = false;
+          setText(note, data.confirmed ? baseNote : "Uchrashuv vaqti hali tasdiqlanmagan. GeniMeet suhbatini tekshiring.");
+          setText(get("gm-meeting-self"), data.self_arrived ? "✓ Siz yetib keldingiz" : "Siz: kelgani belgilanmagan");
+          setText(get("gm-meeting-partner"), data.partner_arrived ? "✓ Sherigingiz yetib keldi" : "Sherik: kelgani belgilanmagan");
+          status.hidden = !data.confirmed;
+          retry.hidden = true;
+          updateButtons();
+          await drawMap(data);
+        }
+
+        async function refresh(action, quiet) {
+          if (busy) return;
+          busy = true;
+          updateButtons();
+          if (!quiet && action === "view") setText(actionNote, "Uchrashuv yuklanmoqda…");
+          try {
+            var data = await bridge(action, action === "arrive" && stateNow ? stateNow.version : null);
+            if (action === "friend") {
+              var messages = {
+                pending: "So‘rov GeniMap’da yuborildi. Sherigingiz uni «So‘rovlar» bo‘limidan qabul qiladi.",
+                incoming: "Sherigingiz sizga avval so‘rov yuborgan. GeniMap’dagi «So‘rovlar» bo‘limidan qabul qiling.",
+                accepted: "Siz GeniMap’da allaqachon do‘stsiz."
+              };
+              if (!messages[data.status]) throw new Error("So‘rov holatini olib bo‘lmadi.");
+              friendOutcome = data.status;
+              setText(actionNote, messages[data.status]);
+            } else {
+              await drawState(data);
+              if (!quiet) setText(actionNote, action === "arrive" ? "Kelganingiz GeniMeet suhbatida ko‘rinadi." : "");
+            }
+          } catch (error) {
+            if (action === "arrive" && error.status === 409) {
+              try { await drawState(await bridge("view")); } catch (_) {}
+            }
+            if (!quiet || [401, 403, 404, 410].includes(error.status)) setText(actionNote, error.message);
+            if (action === "view" || (action === "arrive" && [401, 403, 404, 410].includes(error.status))) {
+              if (!stateNow || [401, 403, 404, 410].includes(error.status)) {
+                stateNow = null;
+                setMapVisible(false);
+                status.hidden = time.hidden = tileNote.hidden = directions.hidden = true;
+                directions.removeAttribute("href");
+                setText(heading, "Uchrashuv joyi");
+              }
+              retry.hidden = error.status === 401 && !tgStart;
+            }
+          } finally {
+            busy = false;
+            updateButtons();
+          }
+        }
+        arrive.addEventListener("click", function () { refresh("arrive", false); });
+        friend.addEventListener("click", function () { setConfirm(true); friendSend.focus(); });
+        friendCancel.addEventListener("click", function () { setConfirm(false); friend.focus(); });
+        friendSend.addEventListener("click", function () { refresh("friend", false); });
+        retry.addEventListener("click", function () { refresh("view", false); });
+        await refresh("view", false);
+        window.setInterval(function () {
+          if (!document.hidden && stateNow) refresh("view", true);
+        }, 7000);
+        document.addEventListener("visibilitychange", function () {
+          if (!document.hidden && stateNow) refresh("view", true);
+        });
+        return true;
+      }
+
       async function start() {
+        if (await openMeetingPreview()) return;
         bindUi();
         loadPlaceCache();
 
