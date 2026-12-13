@@ -690,6 +690,38 @@ def get_friendship(
     )
 
 
+def lock_friend_users(session: Session, first_tg_id: int, second_tg_id: int) -> list[int]:
+    """Serialize friend creation across both directions on PostgreSQL."""
+    return list(session.scalars(select(User.telegram_id).where(
+        User.telegram_id.in_((first_tg_id, second_tg_id))
+    ).order_by(User.telegram_id).with_for_update()).all())
+
+
+def create_meeting_friend_request(
+    session: Session, sender_tg_id: int, target_tg_id: int
+) -> str:
+    """Request only. An opposite pending request must be explicitly accepted in GeniMap."""
+    if sender_tg_id == target_tg_id:
+        return "unavailable"
+    # SQLite does not implement FOR UPDATE. Obtain a write transaction in a
+    # fresh session before the first read, so concurrent requests can't cross.
+    if session.get_bind().dialect.name == "sqlite":
+        session.execute(text("BEGIN IMMEDIATE"))
+    if len(lock_friend_users(session, sender_tg_id, target_tg_id)) != 2:
+        return "unavailable"
+    relations = get_visibility_relations(session, sender_tg_id)
+    if target_tg_id in relations.my_never or target_tg_id in relations.never_me:
+        return "unavailable"
+    friendship = get_friendship(session, sender_tg_id, target_tg_id)
+    if friendship:
+        if friendship.status == FRIENDSHIP_ACCEPTED:
+            return "accepted"
+        return "incoming" if friendship.user_id_2 == sender_tg_id else "pending"
+    session.add(Friendship(user_id_1=sender_tg_id, user_id_2=target_tg_id, status=FRIENDSHIP_PENDING))
+    session.commit()
+    return "pending"
+
+
 def create_friend_request(
     session: Session, sender_tg_id: int, target_tg_id: int
 ) -> Friendship:
@@ -700,6 +732,8 @@ def create_friend_request(
     - qarshi tomondan `pending` so'rov bo'lsa — o'zaro qabul hisoblanadi;
     - aks holda eski `pending` yozuv qayta yuborilgan hisoblanadi.
     """
+    if session.get_bind().dialect.name == "postgresql":
+        lock_friend_users(session, sender_tg_id, target_tg_id)
     friendship = get_friendship(session, sender_tg_id, target_tg_id)
 
     if friendship is None:

@@ -48,7 +48,7 @@ from fastapi import Path as PathParam
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
@@ -82,6 +82,7 @@ from database import (
     Circle,
     Friendship,
     User,
+    SessionLocal,
     VISIBILITY_NONE,
     accept_friend_request,
     active_vibe_text,
@@ -89,6 +90,7 @@ from database import (
     as_utc,
     create_circle,
     create_friend_request,
+    create_meeting_friend_request,
     decline_friend_request,
     delete_circle,
     ensure_default_circles,
@@ -130,6 +132,10 @@ from database import (
     update_user_location,
     upsert_user,
     utcnow,
+)
+
+from meet_bridge import (
+    MEETING_KEY, PAIR_KEY, MeetingBridgeInput, MeetingBridgeView, call_genimeet,
 )
 
 logging.basicConfig(
@@ -749,6 +755,9 @@ async def validation_error_response(
     Standart xato javobi so'rov qiymatini qaytaradi; `lat: Infinity` yoki `NaN`
     kabi JSON bo'lmagan sonlar serializatsiyada yiqilib, 500 berardi.
     """
+    if request.url.path == "/meet_bridge":
+        return JSONResponse(status_code=422, content={"detail": "Uchrashuv so‘rovi yaroqsiz."},
+                            headers={"Cache-Control": "no-store"})
     errors = jsonable_encoder(exc.errors())
     try:
         json.dumps(errors, allow_nan=False)
@@ -776,6 +785,66 @@ async def index() -> FileResponse:
         media_type="text/html; charset=utf-8",
         headers={"Cache-Control": "no-store"},
     )
+
+
+@app.get("/meeting-bridge.js", include_in_schema=False)
+def meeting_bridge_asset() -> FileResponse:
+    return FileResponse(INDEX_FILE.with_name("meeting-bridge.js"), media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
+
+
+@app.post("/meet_bridge", include_in_schema=False)
+def meeting_bridge(payload: MeetingBridgeInput, db: Session = Depends(get_db)) -> JSONResponse:
+    """An isolated launch validates Telegram identity without touching GPS or normal auth."""
+    pattern = PAIR_KEY if payload.action == "pair" else MEETING_KEY
+    if not pattern.fullmatch(payload.token):
+        raise HTTPException(422, "Uchrashuv havolasi yaroqsiz.")
+    try:
+        validated = validate_init_data(payload.init_data, BOT_TOKEN,
+                                       max_age_seconds=600 if payload.action == "pair" else 3600)
+    except AuthError:
+        raise HTTPException(401, "Telegram tasdig‘i eskirgan yoki yaroqsiz. Havolani qayta oching.") from None
+    if not hmac.compare_digest(str(validated.get("start_param", "")).encode(), payload.token.encode()):
+        raise HTTPException(403, "Ushbu havolani GeniMeet’dan Telegram ichida qayta oching.")
+    telegram_id = validated["user"]["id"]
+    if type(telegram_id) is not int or not 0 < telegram_id < 2**52:
+        raise HTTPException(401, "Telegram hisobi yaroqsiz.")
+    if get_user_by_telegram_id(db, telegram_id) is None:
+        raise HTTPException(409, "Avval odatdagi GeniMap’ni bir marta oching, keyin bu havolani qayta oching.")
+    db.rollback()  # Don't hold a DB transaction during the HTTPS call.
+    action = "friend_target" if payload.action == "friend" else payload.action
+    if action == "arrive":
+        if payload.version is None:
+            raise HTTPException(422, "GeniMeet’dagi joriy kartani qayta oching.")
+        result = call_genimeet(action, telegram_id, payload.token[4:], payload.version)
+    else:
+        result = call_genimeet(action, telegram_id, payload.token[4:])
+    reply: dict[str, Any]
+    if payload.action == "pair":
+        code = result.get("code")
+        if not isinstance(code, str) or len(code) != 8 or not code.isascii() or not code.isdecimal():
+            raise HTTPException(503, "Ulanish kodini olib bo‘lmadi. GeniMeet’da yangi havola yarating.")
+        reply = {"code": code}
+    elif payload.action == "friend":
+        target = result.get("telegram_id")
+        if type(target) is not int or not 0 < target < 2**52 or target == telegram_id:
+            raise HTTPException(403, "Bu uchrashuvdan do‘stlik so‘rovi yuborib bo‘lmaydi.")
+        with SessionLocal() as friend_db:
+            outcome = create_meeting_friend_request(friend_db, telegram_id, target)
+        if outcome == "unavailable":
+            raise HTTPException(403, "Bu foydalanuvchiga do‘stlik so‘rovi yuborib bo‘lmaydi.")
+        reply = {"status": outcome}
+    else:
+        try:
+            view = MeetingBridgeView.model_validate(result)
+            if view.map_available and (view.lat is None or view.lng is None):
+                raise ValueError("Meeting pin missing")
+            reply = view.model_dump()
+            if not view.map_available:
+                reply.update(lat=None, lng=None)
+        except (ValidationError, ValueError):
+            raise HTTPException(503, "GeniMeet uchrashuv holatini yubora olmadi.") from None
+    return JSONResponse(reply, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/map_config", include_in_schema=False)

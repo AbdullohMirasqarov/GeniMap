@@ -65,12 +65,14 @@ from database import (  # noqa: E402
 )
 
 
-def build_init_data(telegram_id: int, first_name: str = "Test") -> str:
+def build_init_data(telegram_id: int, first_name: str = "Test", *, start_param: str | None = None) -> str:
     """`main.validate_init_data` qabul qiladigan imzolangan initData yasaydi."""
     payload = {
         "auth_date": str(int(time.time())),
         "user": json.dumps({"id": int(telegram_id), "first_name": first_name}, separators=(",", ":")),
     }
+    if start_param is not None:
+        payload["start_param"] = start_param
     data_check_string = "\n".join(f"{key}={value}" for key, value in sorted(payload.items()))
     secret = hmac.new(b"WebAppData", main.BOT_TOKEN.encode("utf-8"), hashlib.sha256).digest()
     signature = hmac.new(secret, data_check_string.encode("utf-8"), hashlib.sha256).hexdigest()
@@ -782,6 +784,128 @@ class CircleTests(GeniMapTestBase):
         self.assertEqual(removed.status_code, 200, removed.text)
         self.assertNotIn(4702, self.circle_visible_ids(4701, family["id"]))
 
+
+
+class MeetingBridgeV3Tests(GeniMapTestBase):
+    """Use Telegram HMAC fixtures and real SQLite/native inbox, not a real bot."""
+    launch = "gm2_" + "m" * 24
+    pair_launch = "gml_" + "p" * 24
+
+    def post_bridge(self, telegram_id, action="view", token=None, version=None):
+        token = token if token is not None else self.launch
+        body = {"init_data": build_init_data(telegram_id, start_param=token),
+                "action": action, "token": token}
+        if version is not None:
+            body["version"] = version
+        return self.client.post("/meet_bridge", json=body)
+
+    def test_pair_and_opaque_view_with_trusted_identity(self):
+        self.make_user(991, "A")
+        base = {"title": "Kutubxona", "lat": 41.3, "lng": 69.2, "when": 1796900400000,
+                "version": 9, "self_arrived": False, "partner_arrived": True,
+                "can_arrive": True, "can_friend": False, "confirmed": True}
+        with patch.object(main, "call_genimeet", side_effect=[{"code": "00420073"}, base, dict(base, self_arrived=True)]) as proxy:
+            paired = self.post_bridge(991, "pair", self.pair_launch)
+            self.assertEqual(paired.status_code, 200, paired.text)
+            self.assertEqual(paired.json(), {"code": "00420073"})
+            self.assertEqual(paired.headers["Cache-Control"], "no-store")
+            self.assertEqual(proxy.call_args.args, ("pair", 991, self.pair_launch[4:]))
+            view = self.post_bridge(991)
+            self.assertEqual(view.status_code, 200, view.text)
+            self.assertEqual(view.json()["lat"], 41.3)
+            self.assertEqual(proxy.call_args.args, ("view", 991, self.launch[4:]))
+            self.assertEqual(self.post_bridge(991, "arrive").status_code, 422)
+            arrived = self.post_bridge(991, "arrive", version=9)
+            self.assertEqual(arrived.status_code, 200, arrived.text)
+            self.assertEqual(proxy.call_args.args, ("arrive", 991, self.launch[4:], 9))
+            self.assertTrue(arrived.json()["self_arrived"])
+
+    def test_forged_or_mismatched_launch_never_contacts_meet(self):
+        self.make_user(991, "A")
+        with patch.object(main, "call_genimeet") as proxy:
+            for signed, expected in [
+                (build_init_data(991, start_param=self.pair_launch), 403),
+                (build_init_data(991, start_param=self.launch).replace("991", "992"), 401),
+                (build_init_data(994, start_param=self.launch), 409),
+            ]:
+                rejected = self.client.post("/meet_bridge", json={
+                    "init_data": signed, "action": "view", "token": self.launch})
+                self.assertEqual(rejected.status_code, expected, rejected.text)
+            signed = build_init_data(991, start_param=self.launch)
+            bad_body = self.client.post("/meet_bridge", json={"init_data": [signed], "action": "pair"})
+            self.assertEqual(bad_body.status_code, 422)
+            self.assertNotIn("auth_date", bad_body.text)
+            proxy.assert_not_called()
+
+    def test_friend_is_pending_until_native_recipient_approval(self):
+        self.make_user(991, "A")
+        self.make_user(992, "B")
+        with patch.object(main, "call_genimeet", side_effect=lambda action, sender, token: {
+            "telegram_id": 992 if sender == 991 else 991
+        }) as proxy:
+            sent = self.post_bridge(991, "friend")
+            self.assertEqual(sent.status_code, 200, sent.text)
+            self.assertEqual(sent.json(), {"status": "pending"})
+            self.assertEqual(proxy.call_args.args, ("friend_target", 991, self.launch[4:]))
+            self.assertEqual(self.post_bridge(991, "friend").json()["status"], "pending")
+            self.assertEqual(self.post_bridge(992, "friend").json()["status"], "incoming")
+            inbox = self.client.get("/get_requests", headers=self.headers(992))
+            self.assertEqual([p["telegram_id"] for p in inbox.json()["requests"]], [991])
+            self.assertFalse(are_friends(self.session, 991, 992))
+            accepted = self.client.post("/accept_friend", headers=self.headers(992),
+                                        json={"sender_tg_id": 991})
+            self.assertEqual(accepted.status_code, 200, accepted.text)
+            self.assertEqual(self.post_bridge(991, "friend").json()["status"], "accepted")
+            self.assertTrue(are_friends(self.session, 991, 992))
+
+    def test_hidden_relationship_cannot_receive_integration_request(self):
+        self.make_user(991, "A")
+        self.make_user(992, "B")
+        self.assertEqual(self.set_exception(992, 991, EXCEPTION_NEVER_SHARE).status_code, 200)
+        with patch.object(main, "call_genimeet", return_value={"telegram_id": 992}):
+            self.assertEqual(self.post_bridge(991, "friend").status_code, 403)
+        self.assertIsNone(database.get_friendship(self.session, 991, 992))
+
+    def test_expired_pin_does_not_leak_coords(self):
+        self.make_user(991, "A")
+        payload = {"title": "Kutubxona", "lat": 41.3, "lng": 69.2, "when": 1796900400000,
+                   "version": 9, "self_arrived": True, "partner_arrived": True,
+                   "can_arrive": False, "can_friend": True, "confirmed": True,
+                   "map_available": False}
+        with patch.object(main, "call_genimeet", return_value=payload):
+            result = self.post_bridge(991)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertIsNone(result.json()["lat"])
+        self.assertIsNone(result.json()["lng"])
+        self.assertTrue(result.json()["can_friend"])
+
+
+class MeetingBridgeTransportTests(unittest.TestCase):
+    def test_only_fixed_https_origin_and_loopback_http(self):
+        from meet_bridge import bridge_origin
+        self.assertEqual(bridge_origin("https://meet.test:443/"), ("https", "meet.test", 443))
+        self.assertEqual(bridge_origin("http://127.0.0.1:8001"), ("http", "127.0.0.1", 8001))
+        for invalid in ("http://meet.test", "https://meet.test/api", "https://meet.test?k=v",
+                        "https://u:p@meet.test", "https://meet.test/#", "https://meet.test:boo"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                bridge_origin(invalid)
+
+    def test_transport_does_not_follow_redirect(self):
+        from fastapi import HTTPException
+        from meet_bridge import call_genimeet
+        env = {"GENIMEET_BRIDGE_SECRET": "s" * 32, "GENIMEET_BRIDGE_URL": "https://meet.test"}
+        with patch.dict(os.environ, env), patch("meet_bridge.http.client.HTTPSConnection") as connect:
+            conn = connect.return_value
+            conn.getresponse.return_value.status = 302
+            with self.assertRaises(HTTPException) as error:
+                call_genimeet("arrive", 991, "m" * 24, 7)
+            self.assertEqual(error.exception.status_code, 503)
+            connect.assert_called_once_with("meet.test", None, timeout=4)
+            conn.request.assert_called_once()
+            self.assertEqual(conn.request.call_args.args, ("POST", "/api/bridge/genimap"))
+            self.assertEqual(json.loads(conn.request.call_args.kwargs["body"]),
+                             {"action": "arrive", "telegram_id": 991, "token": "m" * 24, "version": 7})
+            conn.close.assert_called_once()
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
