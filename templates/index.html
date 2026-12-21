@@ -26,614 +26,1712 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
-  <style>
-    html,
-    body {
-      height: 100%;
-    }
+<!--
+  GeniMap UI tizimi — "midnight glass"
+  Tokenlar, sirtlar, masofalar va z-index shkalasi bitta joyda.
+  Bu qatlam faqat ko'rinishga javob beradi; xarita va mantiq JS'da qoladi.
+-->
+<style>
+  :root {
+    /* Ranglar */
+    --gm-bg: #020617;
+    --gm-surface: rgba(15, 23, 42, 0.78);
+    --gm-surface-strong: rgba(15, 23, 42, 0.94);
+    --gm-glass: rgba(2, 6, 23, 0.72);
+    --gm-line: rgba(148, 163, 184, 0.16);
+    --gm-line-strong: rgba(148, 163, 184, 0.32);
+    --gm-text: #f8fafc;
+    --gm-text-2: #d7e0ec;
+    --gm-text-3: #a3b2c6;
+    --gm-accent: #34d399;
+    --gm-accent-2: #2dd4bf;
+    --gm-sky: #38bdf8;
+    --gm-indigo: #818cf8;
+    --gm-amber: #fbbf24;
+    --gm-rose: #fb7185;
 
-    body {
-      overscroll-behavior: none;
-      -webkit-tap-highlight-color: transparent;
-    }
+    /* O'lcham va masofa */
+    --gm-pad: 12px;
+    --gm-gap: 8px;
+    --gm-radius-lg: 26px;
+    --gm-radius-md: 16px;
+    --gm-radius-sm: 12px;
+    --gm-touch: 44px;
 
-    #map {
-      position: fixed;
-      inset: 0;
-      z-index: 0;
-      background: #0f172a;
-    }
+    /* Soyalar */
+    --gm-shadow-float: 0 12px 32px -18px rgba(0, 0, 0, 0.95);
+    --gm-shadow-card:
+      0 32px 80px -32px rgba(0, 0, 0, 0.95),
+      inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    --gm-shadow-accent: 0 12px 26px -16px rgba(16, 185, 129, 0.9);
 
-    .leaflet-container {
-      background: #0f172a;
-      font-family: inherit;
-    }
+    /* Xavfsiz hudud */
+    --gm-safe-top: env(safe-area-inset-top);
+    --gm-safe-bottom: env(safe-area-inset-bottom);
 
-    /* Atributsiya pastdagi dock ustida, chap burchakda — ixcham va xira,
-       shuning uchun xarita markazi va markerlarga xalaqit bermaydi. */
-    .leaflet-bottom.leaflet-right {
-      left: 0;
-      right: auto;
-      bottom: calc(env(safe-area-inset-bottom) + 4.15rem);
-    }
+    /* Z-index shkalasi */
+    --gm-z-map: 0;
+    --gm-z-top: 500;
+    --gm-z-rail: 550;
+    --gm-z-dock: 560;
+    --gm-z-backdrop: 600;
+    --gm-z-sheet: 700;
+    --gm-z-modal: 900;
+    --gm-z-toast: 950;
+    --gm-z-boot: 1000;
+    --gm-z-fatal: 1001;
+    --gm-z-onboarding: 1050;
+    --gm-z-ad: 1100;
+    --gm-z-privacy: 1200;
+  }
 
-    .leaflet-control-attribution {
-      margin: 0 0 0 0.75rem !important;
-      background: rgba(2, 6, 23, 0.55) !important;
-      color: #64748b !important;
-      font-size: 9px !important;
-      line-height: 1.45 !important;
-      padding: 1px 7px !important;
-      border-radius: 9999px;
-      -webkit-backdrop-filter: blur(6px);
-      backdrop-filter: blur(6px);
-      opacity: 0.85;
-    }
+  html,
+  body {
+    height: 100%;
+  }
 
-    .leaflet-control-attribution a {
-      color: #94a3b8 !important;
-    }
+  body {
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    background: var(--gm-bg);
+    color: var(--gm-text);
+  }
 
+  #map {
+    position: fixed;
+    inset: 0;
+    z-index: var(--gm-z-map);
+    background: #0f172a;
+  }
+
+  .leaflet-container {
+    background: #0f172a;
+    font-family: inherit;
+  }
+
+  /* Atributsiya pastki dock ustida, chapda — ixcham va xira. */
+  .leaflet-bottom.leaflet-right {
+    left: 0;
+    right: auto;
+    bottom: calc(var(--gm-safe-bottom) + 4rem);
+    z-index: 400;
+  }
+
+  .leaflet-control-attribution {
+    margin: 0 0 0 0.75rem !important;
+    background: rgba(2, 6, 23, 0.6) !important;
+    color: #94a3b8 !important;
+    font-size: 9px !important;
+    line-height: 1.5 !important;
+    padding: 1px 8px !important;
+    border-radius: 9999px;
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    opacity: 0.9;
+  }
+
+  .leaflet-control-attribution a {
+    color: #cbd5e1 !important;
+  }
+
+  /* Zoom tugmalari mobil ekranda yuqori HUD bilan ustma-ust tushmasin:
+     kichik ekranda yashiriladi, kattasida HUD ostiga suriladi. */
+  .leaflet-top.leaflet-left {
+    top: calc(var(--gm-safe-top) + 9.5rem);
+    left: 0.6rem;
+  }
+
+  .leaflet-control-zoom {
+    border: none !important;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35) !important;
+  }
+
+  .leaflet-control-zoom a {
+    background: rgba(15, 23, 42, 0.92) !important;
+    color: #e2e8f0 !important;
+    border-color: rgba(255, 255, 255, 0.1) !important;
+  }
+
+  .leaflet-control-zoom a:hover {
+    background: rgba(30, 41, 59, 0.96) !important;
+  }
+
+  @media (max-width: 640px) {
     .leaflet-control-zoom {
-      border: none !important;
-      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35) !important;
+      display: none !important;
+    }
+  }
+
+  /* Yorug' zaxira tile qatlamlari (mantiq JS'da qoladi). */
+  .tile-fallback .leaflet-tile,
+  .leaflet-tile.tile-fallback {
+    filter: brightness(0.72) contrast(0.95) saturate(0.85);
+  }
+
+  .tile-invert-dark .leaflet-tile,
+  .leaflet-tile.tile-invert-dark {
+    filter: invert(0.94) hue-rotate(180deg) brightness(0.92) contrast(1.05) saturate(0.8);
+  }
+
+  /* ---- Xarita markerlari ---- */
+  .gm-icon {
+    background: transparent;
+    border: none;
+  }
+
+  .gm-marker {
+    position: relative;
+    width: 56px;
+    height: 56px;
+  }
+
+  .gm-marker img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 9999px;
+    object-fit: cover;
+    border-style: solid;
+    border-width: 3.5px;
+    border-color: #6b7280;
+    background: #1f2937;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
+  }
+
+  .gm-marker.online img {
+    border-color: #22c55e;
+  }
+
+  .gm-marker.recent img {
+    border-color: #facc15;
+  }
+
+  .gm-marker.old img {
+    border-color: #6b7280;
+    filter: grayscale(1);
+    opacity: 0.85;
+  }
+
+  .gm-marker.self img {
+    border-color: #3b82f6;
+  }
+
+  .gm-dot {
+    position: absolute;
+    right: 0;
+    bottom: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 9999px;
+    background: #22c55e;
+    border: 2px solid #0f172a;
+  }
+
+  .gm-dot-self {
+    background: #3b82f6;
+  }
+
+  .gm-pulse {
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    border: 2px solid rgba(34, 197, 94, 0.7);
+    animation: gmPulse 2s ease-out infinite;
+    pointer-events: none;
+  }
+
+  .gm-badge {
+    position: absolute;
+    left: 50%;
+    bottom: -17px;
+    transform: translateX(-50%);
+    padding: 2px 7px;
+    border-radius: 9999px;
+    background: #1d4ed8;
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+  }
+
+  @keyframes gmPulse {
+    0% {
+      transform: scale(1);
+      opacity: 0.8;
     }
 
-    .leaflet-control-zoom a {
-      background: rgba(15, 23, 42, 0.9) !important;
-      color: #e2e8f0 !important;
-      border-color: rgba(255, 255, 255, 0.1) !important;
+    100% {
+      transform: scale(1.75);
+      opacity: 0;
+    }
+  }
+
+  /* ---- Kayfiyat belgisi va bulutchasi ---- */
+  @keyframes vibeBadgePop {
+    0% {
+      opacity: 0;
+      transform: scale(0.55);
     }
 
-    .leaflet-control-zoom a:hover {
-      background: rgba(30, 41, 59, 0.95) !important;
+    70% {
+      opacity: 1;
+      transform: scale(1.08);
     }
 
-    /* CARTO `dark_all` o'z tungi palitrasi bilan keladi; qo'shimcha filtr
-       tuman/ko'cha nomlarini xira qilib qo'yadi. Faqat yorug' zaxira qatlamni
-       (OSM standart tile'lari) glassmorphism fonga moslab xiralashtiramiz. */
-    .tile-fallback .leaflet-tile, .leaflet-tile.tile-fallback {
-      filter: brightness(0.72) contrast(0.95) saturate(0.85);
+    100% {
+      opacity: 1;
+      transform: scale(1);
     }
+  }
 
-    /* CARTO `voyager` zaxirasi yorug' palitrada keladi. Filtr faqat tile
-       rasmlariga (`.leaflet-tile`) qo'llanadi — marker, avatar va boshqa
-       overlay'lar tegilmaydi. Inversiya nomlarni qorong'i fonda och rangda
-       qoldiradi, ya'ni tuman/ko'cha yozuvlari o'qiladi. */
-    .tile-invert-dark .leaflet-tile, .leaflet-tile.tile-invert-dark {
-      filter: invert(0.94) hue-rotate(180deg) brightness(0.92) contrast(1.05) saturate(0.8);
-    }
+  .gm-vibe-badge {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 9999px;
+    background: rgba(15, 23, 42, 0.94);
+    border: 1px solid rgba(148, 163, 184, 0.38);
+    box-shadow: 0 4px 10px rgba(2, 6, 23, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    font-size: 10px;
+    line-height: 1;
+    pointer-events: none;
+  }
 
-    .gm-icon {
-      background: transparent;
-      border: none;
-    }
+  .gm-vibe-badge.is-fresh {
+    animation: vibeBadgePop 0.3s cubic-bezier(0.22, 1.4, 0.36, 1) both;
+  }
 
-    .gm-marker {
-      position: relative;
-      width: 56px;
-      height: 56px;
-    }
+  .gm-vibe {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 9px);
+    z-index: 7;
+    width: max-content;
+    max-width: min(210px, 56vw);
+    opacity: 0;
+    visibility: hidden;
+    transform: translate(-50%, 4px) scale(0.94);
+    transform-origin: 50% 100%;
+    pointer-events: none;
+    transition: opacity 0.16s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.2s;
+    will-change: opacity, transform;
+  }
 
-    .gm-marker img {
-      display: block;
-      width: 100%;
-      height: 100%;
-      border-radius: 9999px;
-      object-fit: cover;
-      border-style: solid;
-      border-width: 4px;
-      border-color: #6b7280;
-      background: #1f2937;
-      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
-    }
+  .gm-vibe.is-open {
+    opacity: 1;
+    visibility: visible;
+    transform: translate(-50%, 0) scale(1);
+    transition-delay: 0s;
+  }
 
-    .gm-marker.online img {
-      border-color: #22c55e;
-    }
+  .gm-vibe-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 6px 11px 7px;
+    border-radius: 12px;
+    background: linear-gradient(180deg, rgba(30, 41, 59, 0.95), rgba(15, 23, 42, 0.95));
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    box-shadow: 0 10px 26px rgba(2, 6, 23, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    -webkit-backdrop-filter: blur(14px) saturate(120%);
+    backdrop-filter: blur(14px) saturate(120%);
+  }
 
-    .gm-marker.recent img {
-      border-color: #facc15;
-    }
+  .gm-vibe-text {
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1.35;
+    color: #f1f5f9;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
 
-    .gm-marker.old img {
-      border-color: #6b7280;
-      filter: grayscale(1);
-      opacity: 0.85;
-    }
+  .gm-vibe-time {
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: #94a3b8;
+    white-space: nowrap;
+  }
 
-    .gm-marker.self img {
-      border-color: #3b82f6;
-    }
+  .gm-vibe::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 100%;
+    transform: translateX(-50%);
+    border: 5px solid transparent;
+    border-top-color: rgba(15, 23, 42, 0.95);
+    filter: drop-shadow(0 2px 3px rgba(2, 6, 23, 0.35));
+  }
 
-    .gm-dot {
-      position: absolute;
-      right: 0;
-      bottom: 2px;
-      width: 14px;
-      height: 14px;
-      border-radius: 9999px;
-      background: #22c55e;
-      border: 2px solid #0f172a;
-    }
+  .gm-nearby {
+    position: absolute;
+    left: 50%;
+    top: calc(100% + 4px);
+    transform: translateX(-50%);
+    padding: 2px 8px;
+    border-radius: 9999px;
+    background: linear-gradient(90deg, #0284c7, #0ea5e9);
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 800;
+    white-space: nowrap;
+    box-shadow: 0 4px 12px rgba(14, 165, 233, 0.45);
+    border: 1.5px solid rgba(255, 255, 255, 0.35);
+    pointer-events: none;
+  }
 
-    .gm-dot-self {
-      background: #3b82f6;
-    }
-
-    .gm-pulse {
-      position: absolute;
-      inset: 0;
-      border-radius: 9999px;
-      border: 2px solid rgba(34, 197, 94, 0.7);
-      animation: gmPulse 2s ease-out infinite;
-      pointer-events: none;
-    }
-
-    .gm-badge {
-      position: absolute;
-      left: 50%;
-      bottom: -16px;
-      transform: translateX(-50%);
-      padding: 1px 6px;
-      border-radius: 9999px;
-      background: #1d4ed8;
-      color: #ffffff;
-      font-size: 9px;
-      font-weight: 700;
-      letter-spacing: 0.02em;
-      white-space: nowrap;
-      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
-    }
-
-    @keyframes gmPulse {
-      0% {
-        transform: scale(1);
-        opacity: 0.8;
-      }
-
-      100% {
-        transform: scale(1.75);
-        opacity: 0;
-      }
-    }
-
-    /* Aktiv kayfiyat — avatar burchagidagi emoji badge + tap-to-reveal kapsula */
-    @keyframes vibeBadgePop {
-      0% {
-        opacity: 0;
-        transform: scale(0.55);
-      }
-
-      70% {
-        opacity: 1;
-        transform: scale(1.08);
-      }
-
-      100% {
-        opacity: 1;
-        transform: scale(1);
-      }
-    }
-
-    .gm-vibe-badge {
-      position: absolute;
-      top: -3px;
-      right: -3px;
-      z-index: 6;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 19px;
-      height: 19px;
-      border-radius: 9999px;
-      background: rgba(15, 23, 42, 0.92);
-      border: 1px solid rgba(148, 163, 184, 0.38);
-      box-shadow: 0 4px 10px rgba(2, 6, 23, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-      font-size: 10px;
-      line-height: 1;
-      pointer-events: none;
-    }
-
+  @media (prefers-reduced-motion: reduce) {
     .gm-vibe-badge.is-fresh {
-      animation: vibeBadgePop 0.3s cubic-bezier(0.22, 1.4, 0.36, 1) both;
+      animation: none;
     }
 
     .gm-vibe {
-      position: absolute;
-      left: 50%;
-      bottom: calc(100% + 9px);
-      z-index: 7;
-      width: max-content;
-      max-width: min(210px, 56vw);
-      opacity: 0;
-      visibility: hidden;
-      transform: translate(-50%, 4px) scale(0.94);
-      transform-origin: 50% 100%;
-      pointer-events: none;
-      transition: opacity 0.16s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.2s;
-      will-change: opacity, transform;
+      transition: none;
     }
+  }
 
-    .gm-vibe.is-open {
-      opacity: 1;
-      visibility: visible;
-      transform: translate(-50%, 0) scale(1);
-      transition-delay: 0s;
-    }
+  /* ---- Yuqori HUD: bitta oqim, ustma-ust tushmaydi ---- */
+  .gm-top-stack {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: var(--gm-z-top);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: calc(var(--gm-safe-top) + 10px) var(--gm-pad) 10px;
+    pointer-events: none;
+    background: linear-gradient(
+      180deg,
+      rgba(2, 6, 23, 0.88) 0%,
+      rgba(2, 6, 23, 0.55) 68%,
+      rgba(2, 6, 23, 0) 100%
+    );
+  }
 
-    .gm-vibe-inner {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 2px;
-      padding: 6px 11px 7px;
-      border-radius: 12px;
-      background: linear-gradient(180deg, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.92));
-      border: 1px solid rgba(148, 163, 184, 0.28);
-      box-shadow: 0 10px 26px rgba(2, 6, 23, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-      -webkit-backdrop-filter: blur(14px) saturate(120%);
-      backdrop-filter: blur(14px) saturate(120%);
-    }
+  .gm-header {
+    pointer-events: auto;
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    max-width: min(100%, 21rem);
+    padding: 5px 14px 5px 5px;
+    border-radius: 9999px;
+    background: var(--gm-glass);
+    border: 1px solid var(--gm-line);
+    box-shadow: var(--gm-shadow-float);
+    -webkit-backdrop-filter: blur(18px) saturate(130%);
+    backdrop-filter: blur(18px) saturate(130%);
+  }
 
-    .gm-vibe-text {
-      font-size: 11px;
-      font-weight: 700;
-      line-height: 1.35;
-      color: #f1f5f9;
-      text-align: center;
-      overflow-wrap: anywhere;
-    }
+  .gm-brand-badge {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    flex: none;
+    border-radius: 9999px;
+    background: linear-gradient(135deg, #34d399, #0d9488);
+    font-size: 16px;
+    line-height: 1;
+    box-shadow: 0 0 18px -5px rgba(16, 185, 129, 0.9);
+  }
 
-    .gm-vibe-time {
-      font-size: 9.5px;
-      font-weight: 600;
-      line-height: 1.3;
-      color: #94a3b8;
-      white-space: nowrap;
-    }
+  .gm-header-text {
+    min-width: 0;
+  }
 
-    .gm-vibe::after {
-      content: "";
-      position: absolute;
-      left: 50%;
-      top: 100%;
-      transform: translateX(-50%);
-      border: 5px solid transparent;
-      border-top-color: rgba(15, 23, 42, 0.94);
-      filter: drop-shadow(0 2px 3px rgba(2, 6, 23, 0.35));
-    }
+  .gm-header-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
 
-    @media (prefers-reduced-motion: reduce) {
-      .gm-vibe-badge.is-fresh {
-        animation: none;
-      }
+  .gm-brand-name {
+    flex: none;
+    font-size: 14px;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.02em;
+    color: var(--gm-text);
+  }
 
-      .gm-vibe {
-        transition: none;
-      }
-    }
+  .gm-brand-sep {
+    width: 3px;
+    height: 3px;
+    flex: none;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.3);
+  }
 
-    /* "Bir ko'chada" — yaqin do'st belgisi */
-    .gm-nearby {
-      position: absolute;
-      left: 50%;
-      top: calc(100% + 4px);
-      transform: translateX(-50%);
-      padding: 2px 7px;
-      border-radius: 9999px;
-      background: linear-gradient(90deg, #0284c7, #0ea5e9);
-      color: #ffffff;
-      font-size: 9px;
-      font-weight: 800;
-      white-space: nowrap;
-      box-shadow: 0 4px 12px rgba(14, 165, 233, 0.45);
-      border: 1.5px solid rgba(255, 255, 255, 0.35);
-      pointer-events: none;
-    }
+  .gm-online {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    color: var(--gm-text-2);
+  }
 
-    /* Instagram Story uslubidagi halqalar */
-    .story-ring {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 3px;
-      border-radius: 9999px;
-      background: conic-gradient(from 200deg, #facc15, #38bdf8, #a855f7, #facc15);
-      box-shadow: 0 8px 20px -6px rgba(56, 189, 248, 0.55);
-      transition: transform 0.18s ease;
-    }
+  .gm-my-place {
+    margin-top: 4px;
+    max-width: 62vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--gm-accent);
+  }
 
-    .story-ring.seen {
-      background: rgba(255, 255, 255, 0.16);
-      box-shadow: none;
-    }
+  #mode-strip,
+  #ads-strip {
+    pointer-events: none;
+  }
 
-    .story-card:active .story-ring {
-      transform: scale(0.93);
-    }
+  #mode-list,
+  #ads-list {
+    pointer-events: auto;
+  }
 
-    .vibe-chip.is-active {
-      background: linear-gradient(135deg, #facc15, #f59e0b);
-      color: #111827;
-      --tw-ring-color: rgba(250, 204, 21, 0.55);
-    }
+  #mode-list {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+  }
 
-    .duration-chip.is-active {
-      background: linear-gradient(135deg, #facc15, #f59e0b);
-      color: #111827;
-      border-color: transparent;
-    }
+  #ads-list {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+  }
 
-    /* O'ng tomondagi amallar uchun yagona vizual til: bitta shisha rels,
-       teng o'lchamli tugmalar, bir xil bo'shliq va kontrast. */
-    .gm-rail {
-      background: rgba(2, 6, 23, 0.68);
-      box-shadow: 0 18px 44px -26px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-      -webkit-backdrop-filter: blur(16px) saturate(130%);
-      backdrop-filter: blur(16px) saturate(130%);
-    }
+  #ads-list:empty {
+    display: none;
+  }
 
+  /* Doira chiplari (JS renderModeStrip yaratadi). */
+  .gm-mode-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    height: 36px;
+    padding: 0 13px;
+    border-radius: 9999px;
+    border: 1px solid var(--gm-line);
+    background: var(--gm-glass);
+    color: var(--gm-text-2);
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1;
+    white-space: nowrap;
+    box-shadow: var(--gm-shadow-float);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
+  }
+
+  .gm-mode-chip:active {
+    transform: scale(0.95);
+  }
+
+  .gm-mode-chip.is-active {
+    background: linear-gradient(135deg, var(--gm-accent), var(--gm-accent-2));
+    border-color: transparent;
+    color: #052e22;
+    box-shadow: var(--gm-shadow-accent);
+  }
+
+  .gm-mode-emoji {
+    font-size: 13px;
+    line-height: 1;
+  }
+
+  .gm-mode-off {
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background: var(--gm-amber);
+  }
+
+  .gm-mode-add {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border-radius: 9999px;
+    border: 1px solid var(--gm-line);
+    background: var(--gm-glass);
+    color: var(--gm-text-2);
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1;
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    transition: transform 0.15s ease, background 0.15s ease;
+  }
+
+  .gm-mode-add:active {
+    transform: scale(0.93);
+    background: rgba(30, 41, 59, 0.85);
+  }
+
+  .gm-mode-pending {
+    position: absolute;
+    right: -2px;
+    top: -2px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 15px;
+    height: 15px;
+    border-radius: 9999px;
+    background: var(--gm-amber);
+    color: #1c1300;
+    font-size: 9px;
+    font-weight: 800;
+    line-height: 1;
+    box-shadow: 0 0 0 2px var(--gm-bg);
+  }
+
+  .gm-mode-empty {
+    display: inline-flex;
+    align-items: center;
+    height: 36px;
+    padding: 0 13px;
+    border-radius: 9999px;
+    border: 1px solid var(--gm-line);
+    background: var(--gm-glass);
+    color: var(--gm-text-3);
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  /* ---- Story / reklama qatori ---- */
+  .story-card {
+    display: flex;
+    width: 72px;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .story-ring {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2.5px;
+    border-radius: 9999px;
+    background: conic-gradient(from 200deg, #facc15, #38bdf8, #a855f7, #facc15);
+    box-shadow: 0 8px 20px -8px rgba(56, 189, 248, 0.6);
+    transition: transform 0.18s ease;
+  }
+
+  .story-ring.seen {
+    background: rgba(255, 255, 255, 0.18);
+    box-shadow: none;
+  }
+
+  .story-card:active .story-ring {
+    transform: scale(0.93);
+  }
+
+  #ads-list .story-ring {
+    width: 54px;
+    height: 54px;
+  }
+
+  .gm-story-label {
+    display: block;
+    width: 72px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--gm-text-2);
+    text-shadow: 0 1px 6px rgba(2, 6, 23, 0.9);
+  }
+
+  /* ---- O'ng amallar relsi ---- */
+  .gm-rail {
+    background: rgba(2, 6, 23, 0.72);
+    box-shadow: 0 18px 44px -24px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    -webkit-backdrop-filter: blur(18px) saturate(130%);
+    backdrop-filter: blur(18px) saturate(130%);
+  }
+
+  .gm-rail-btn {
+    position: relative;
+    display: flex;
+    width: 52px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 7px 0 6px;
+    border-radius: 16px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(15, 23, 42, 0.7);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    transition: transform 0.15s ease, background 0.15s ease;
+  }
+
+  .gm-rail-btn:active {
+    transform: scale(0.93);
+    background: rgba(30, 41, 59, 0.9);
+  }
+
+  .gm-rail-btn.is-accent {
+    border-color: rgba(255, 255, 255, 0.24);
+    background: linear-gradient(135deg, rgba(217, 70, 239, 0.96), rgba(99, 102, 241, 0.96));
+    box-shadow: 0 8px 22px -12px rgba(168, 85, 247, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  }
+
+  .gm-rail-btn.is-accent:active {
+    background: linear-gradient(135deg, rgba(192, 38, 211, 0.96), rgba(79, 70, 229, 0.96));
+  }
+
+  .gm-rail-ico {
+    font-size: 18px;
+    line-height: 1;
+  }
+
+  .gm-rail-lbl {
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.01em;
+    color: #d7e0ec;
+  }
+
+  .gm-rail-btn.is-accent .gm-rail-lbl {
+    color: #ffffff;
+  }
+
+  @media (max-height: 620px) {
     .gm-rail-btn {
-      position: relative;
-      display: flex;
-      width: 3.25rem;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 3px;
-      padding: 7px 0 6px;
-      border-radius: 15px;
-      border: 1px solid rgba(255, 255, 255, 0.07);
-      background: rgba(15, 23, 42, 0.66);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-      transition: transform 0.15s ease, background 0.15s ease;
-    }
-
-    .gm-rail-btn:active {
-      transform: scale(0.93);
-      background: rgba(30, 41, 59, 0.85);
-    }
-
-    .gm-rail-btn.is-accent {
-      border-color: rgba(255, 255, 255, 0.22);
-      background: linear-gradient(135deg, rgba(217, 70, 239, 0.95), rgba(99, 102, 241, 0.95));
-      box-shadow: 0 8px 20px -12px rgba(168, 85, 247, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.2);
-    }
-
-    .gm-rail-btn.is-accent:active {
-      background: linear-gradient(135deg, rgba(192, 38, 211, 0.95), rgba(79, 70, 229, 0.95));
+      gap: 2px;
+      padding: 5px 0 4px;
     }
 
     .gm-rail-ico {
-      font-size: 17px;
-      line-height: 1;
+      font-size: 16px;
     }
 
     .gm-rail-lbl {
-      font-size: 9.5px;
-      font-weight: 800;
-      line-height: 1;
-      letter-spacing: 0.01em;
-      color: #cbd5e1;
+      font-size: 9px;
     }
+  }
 
-    .gm-rail-btn.is-accent .gm-rail-lbl {
-      color: #ffffff;
+  /* ---- Pastki dock ---- */
+  #locate-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: var(--gm-touch);
+    max-width: calc(100vw - 9.5rem);
+    padding: 0 16px 0 5px;
+    border-radius: 9999px;
+    border: 1px solid var(--gm-line);
+    background: rgba(2, 6, 23, 0.82);
+    color: var(--gm-text);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    box-shadow: 0 16px 38px -18px rgba(16, 185, 129, 0.95);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+    transition: transform 0.15s ease;
+  }
+
+  #locate-btn:active {
+    transform: scale(0.97);
+  }
+
+  #locate-btn:disabled {
+    cursor: wait;
+    opacity: 0.75;
+  }
+
+  #locate-btn-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    flex: none;
+    border-radius: 9999px;
+    background: linear-gradient(135deg, #34d399, #14b8a6);
+    font-size: 15px;
+    line-height: 1;
+    box-shadow: 0 0 18px -4px rgba(16, 185, 129, 0.95);
+  }
+
+  #locate-btn-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1;
+  }
+
+  #ghost-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: var(--gm-touch);
+    flex: none;
+    padding: 0 14px;
+    border-radius: 9999px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: linear-gradient(135deg, rgba(147, 51, 234, 0.96), rgba(217, 70, 239, 0.96), rgba(79, 70, 229, 0.96));
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 800;
+    box-shadow: 0 16px 34px -18px rgba(168, 85, 247, 0.95);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+    transition: transform 0.15s ease;
+  }
+
+  #ghost-btn:active {
+    transform: scale(0.97);
+  }
+
+  .gm-dock-ico {
+    font-size: 15px;
+    line-height: 1;
+  }
+
+  /* ---- Umumiy modal / bottom-sheet tizimi ---- */
+  .gm-modal-card {
+    background:
+      linear-gradient(180deg, rgba(24, 33, 50, 0.97) 0%, rgba(9, 15, 28, 0.985) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    box-shadow: var(--gm-shadow-card);
+    -webkit-backdrop-filter: blur(28px) saturate(135%);
+    backdrop-filter: blur(28px) saturate(135%);
+  }
+
+  .gm-modal-accent {
+    background-image:
+      radial-gradient(120% 70% at 50% 0%, rgba(168, 85, 247, 0.22), transparent 62%),
+      linear-gradient(180deg, rgba(24, 33, 50, 0.97) 0%, rgba(9, 15, 28, 0.985) 100%);
+  }
+
+  .gm-modal-accent-indigo {
+    background-image:
+      radial-gradient(120% 70% at 50% 0%, rgba(99, 102, 241, 0.24), transparent 62%),
+      linear-gradient(180deg, rgba(24, 33, 50, 0.97) 0%, rgba(9, 15, 28, 0.985) 100%);
+  }
+
+  /* Mobil ekranda barcha oynalar pastdan chiqadigan varaq bo'ladi. */
+  .gm-sheet {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 30rem;
+    max-height: 92dvh;
+    overflow-y: auto;
+    padding: 14px 18px calc(var(--gm-safe-bottom) + 20px);
+    border-radius: var(--gm-radius-lg) var(--gm-radius-lg) 0 0;
+    border-bottom: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .gm-sheet--narrow {
+    max-width: 26rem;
+  }
+
+  .gm-sheet-grip {
+    width: 42px;
+    height: 4px;
+    flex: none;
+    margin: 0 auto 14px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.22);
+  }
+
+  @media (min-width: 640px) {
+    .gm-sheet {
+      max-height: min(86dvh, 780px);
+      padding: 22px;
+      border-radius: var(--gm-radius-lg);
     }
+  }
 
-    .gm-fade-in {
-      animation: gmFadeIn 0.28s ease-out both;
-    }
+  .gm-modal-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
 
-    @keyframes gmFadeIn {
-      from {
-        opacity: 0;
-        transform: translateY(8px) scale(0.98);
-      }
+  .gm-modal-title {
+    font-size: 18px;
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    color: var(--gm-text);
+  }
 
-      to {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-      }
-    }
+  .gm-modal-desc {
+    margin-top: 4px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--gm-text-3);
+  }
 
-    .bottom-sheet {
-      transform: translateY(105%);
-      transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
-      will-change: transform;
-    }
+  .gm-close {
+    display: inline-flex;
+    height: 36px;
+    width: 36px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.07);
+    color: #d7e0ec;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+    transition: background 0.15s ease, transform 0.15s ease;
+  }
 
-    .bottom-sheet.open {
-      transform: translateY(0);
-    }
+  .gm-close:hover {
+    background: rgba(255, 255, 255, 0.14);
+  }
 
-    /* Maxfiylik siyosati oynasi — dark glassmorphism */
-    .privacy-gate {
-      background:
-        radial-gradient(120% 80% at 12% 0%, rgba(56, 189, 248, 0.2), transparent 62%),
-        radial-gradient(120% 80% at 92% 100%, rgba(168, 85, 247, 0.18), transparent 62%),
-        rgba(2, 6, 23, 0.92);
-    }
+  .gm-close:active {
+    transform: scale(0.92);
+  }
 
-    .privacy-card {
-      box-shadow: 0 26px 70px -18px rgba(14, 165, 233, 0.45);
-    }
+  /* JS `hidden`klassini qo'shadi — u har doim ustun bo'lsin. */
+  .gm-close.hidden {
+    display: none;
+  }
 
-    /* ---- Umumiy modal / bottom-sheet dark-glass tizimi ---- */
-    .gm-modal-card {
-      background:
-        linear-gradient(180deg, rgba(24, 33, 50, 0.96) 0%, rgba(9, 15, 28, 0.98) 100%);
-      border: 1px solid rgba(255, 255, 255, 0.09);
-      box-shadow:
-        0 32px 80px -32px rgba(0, 0, 0, 0.95),
-        inset 0 1px 0 rgba(255, 255, 255, 0.07);
-      -webkit-backdrop-filter: blur(28px) saturate(135%);
-      backdrop-filter: blur(28px) saturate(135%);
-    }
+  .gm-section-title {
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--gm-text-3);
+  }
 
-    /* Akcentli variantlar: asosiy gradient ustiga yumshoq rang nafasi */
-    .gm-modal-accent {
-      background-image:
-        radial-gradient(120% 70% at 50% 0%, rgba(168, 85, 247, 0.22), transparent 62%),
-        linear-gradient(180deg, rgba(24, 33, 50, 0.96) 0%, rgba(9, 15, 28, 0.98) 100%);
-    }
+  .gm-section-hint {
+    margin-top: 4px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--gm-text-3);
+  }
 
-    .gm-modal-accent-indigo {
-      background-image:
-        radial-gradient(120% 70% at 50% 0%, rgba(99, 102, 241, 0.24), transparent 62%),
-        linear-gradient(180deg, rgba(24, 33, 50, 0.96) 0%, rgba(9, 15, 28, 0.98) 100%);
-    }
+  .gm-card {
+    border-radius: 20px;
+    border: 1px solid var(--gm-line);
+    background: rgba(148, 163, 184, 0.06);
+    padding: 14px;
+  }
 
-    .gm-close {
-      display: inline-flex;
-      height: 34px;
-      width: 34px;
-      flex: none;
-      align-items: center;
-      justify-content: center;
-      border-radius: 9999px;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      background: rgba(255, 255, 255, 0.06);
-      color: #cbd5e1;
-      font-size: 12px;
-      font-weight: 700;
-      line-height: 1;
-      transition: background 0.15s ease, transform 0.15s ease;
-    }
+  .gm-divider {
+    margin-top: 18px;
+    padding-top: 16px;
+    border-top: 1px solid rgba(255, 255, 255, 0.09);
+  }
 
-    .gm-close:hover {
-      background: rgba(255, 255, 255, 0.12);
-    }
+  /* Formalar */
+  .gm-field {
+    width: 100%;
+    min-height: 46px;
+    border-radius: 14px;
+    border: 1px solid var(--gm-line);
+    background: rgba(2, 6, 23, 0.6);
+    padding: 11px 14px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--gm-text);
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+  }
 
-    .gm-close:active {
-      transform: scale(0.92);
-    }
+  .gm-field::placeholder {
+    color: #8494aa;
+  }
 
-    /* Bo'sh holat kartasi: `.gm-modal-card` animatsiyasi `transform`ni yozib
-       yuborgani uchun `-translate-x-1/2` bilan markazlash ishonchsiz edi va
-       karta o'ngga surilib qolardi. Shu sabab markazlash `inset + margin: auto`
-       orqali qilinadi — transform faqat animatsiyaga qoladi. */
+  .gm-field:focus {
+    border-color: rgba(148, 163, 184, 0.5);
+    background: rgba(2, 6, 23, 0.82);
+    box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.16);
+  }
+
+  /* Tugmalar */
+  .gm-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: var(--gm-touch);
+    padding: 10px 16px;
+    border-radius: 16px;
+    border: 1px solid transparent;
+    font-size: 14px;
+    font-weight: 800;
+    line-height: 1.2;
+    text-align: center;
+    transition: transform 0.15s ease, background 0.15s ease, opacity 0.15s ease;
+  }
+
+  .gm-btn:active {
+    transform: scale(0.98);
+  }
+
+  .gm-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  .gm-btn-primary {
+    background: linear-gradient(135deg, #34d399, #14b8a6);
+    color: #04241b;
+    box-shadow: var(--gm-shadow-accent);
+  }
+
+  .gm-btn-accent {
+    background: linear-gradient(135deg, #6366f1, #0ea5e9);
+    color: #ffffff;
+    box-shadow: 0 14px 30px -18px rgba(56, 189, 248, 0.9);
+  }
+
+  .gm-btn-amber {
+    background: linear-gradient(135deg, #fbbf24, #fb923c);
+    color: #2a1600;
+    box-shadow: 0 14px 30px -18px rgba(251, 191, 36, 0.85);
+  }
+
+  .gm-btn-soft {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: var(--gm-text);
+  }
+
+  .gm-btn-danger {
+    background: rgba(251, 113, 133, 0.12);
+    border-color: rgba(251, 113, 133, 0.32);
+    color: #fecdd3;
+  }
+
+  .gm-btn-sm {
+    min-height: 38px;
+    padding: 7px 12px;
+    border-radius: 12px;
+    font-size: 12.5px;
+  }
+
+  .gm-note {
+    margin-top: 12px;
+    border-radius: 14px;
+    padding: 10px 14px;
+    text-align: center;
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--gm-text-2);
+    background: rgba(148, 163, 184, 0.08);
+    border: 1px solid var(--gm-line);
+  }
+
+  .gm-note.is-ok {
+    background: rgba(52, 211, 153, 0.12);
+    border-color: rgba(52, 211, 153, 0.25);
+    color: #a7f3d0;
+  }
+
+  .gm-note.is-warn {
+    background: rgba(251, 191, 36, 0.1);
+    border-color: rgba(251, 191, 36, 0.28);
+    color: #fde68a;
+  }
+
+  .gm-empty-state {
+    margin-top: 10px;
+    border-radius: 14px;
+    border: 1px dashed rgba(148, 163, 184, 0.24);
+    padding: 12px;
+    text-align: center;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.45;
+    color: var(--gm-text-3);
+  }
+
+  .gm-badge-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 9999px;
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 1;
+  }
+
+  /* JS yaratadigan ro'yxat qatorlari — yagona ritm va kontrast. */
+  #never-list > li,
+  #always-list > li,
+  #never-results > li,
+  #always-results > li,
+  #circle-invite-results > li,
+  #circle-members > li {
+    border-radius: 14px;
+  }
+
+  #friends-list > li,
+  #requests-list > li,
+  #never-list > li,
+  #always-list > li,
+  #never-results > li,
+  #always-results > li,
+  #circle-invite-results > li {
+    background: rgba(148, 163, 184, 0.07);
+    border-color: rgba(148, 163, 184, 0.13);
+  }
+
+  #friends-list > li,
+  #requests-list > li {
+    padding: 10px 12px;
+    border-radius: 16px;
+  }
+
+  #search-results > li > button {
+    border-radius: 16px;
+    background: rgba(148, 163, 184, 0.07);
+    border: 1px solid rgba(148, 163, 184, 0.13);
+    padding: 10px 12px;
+  }
+
+  /* Reja / recap kartalari */
+  #recap-body > div {
+    border-radius: 18px;
+    padding: 14px;
+    background: rgba(148, 163, 184, 0.08);
+    border: 1px solid rgba(148, 163, 184, 0.14);
+  }
+
+  /* Bo'sh holat kartasi — mobilda pastki varaq, katta ekranda markazda.
+     HUD, rels va dock ustida turadi, ular bilan ustma-ust tushmaydi. */
+  #empty-card {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
+    z-index: 800;
+    width: 100%;
+    max-width: 30rem;
+    height: auto;
+    max-height: 86dvh;
+    margin: 0 auto;
+    overflow-y: auto;
+    padding: 18px 18px calc(var(--gm-safe-bottom) + 20px);
+    border-radius: var(--gm-radius-lg) var(--gm-radius-lg) 0 0;
+    border-bottom: none;
+    box-shadow:
+      0 0 0 100vmax rgba(2, 6, 23, 0.6),
+      var(--gm-shadow-card);
+  }
+
+  @media (min-width: 640px) {
     #empty-card {
-      position: fixed;
       inset: 0;
-      width: min(90vw, 22rem);
       height: fit-content;
+      max-width: 22rem;
       max-height: calc(100dvh - 2rem);
-      margin: auto;
-      overflow-y: auto;
+      padding: 22px 20px;
+      border-radius: var(--gm-radius-lg);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow: var(--gm-shadow-card);
+    }
+  }
+
+  /* Kayfiyat chiplari */
+  .vibe-chip,
+  .duration-chip {
+    min-height: 40px;
+    border-radius: 9999px;
+    border: 1px solid var(--gm-line);
+    background: rgba(148, 163, 184, 0.07);
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--gm-text-2);
+    transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
+  }
+
+  .vibe-chip:active,
+  .duration-chip:active {
+    transform: scale(0.95);
+  }
+
+  .vibe-chip.is-active,
+  .duration-chip.is-active {
+    background: linear-gradient(135deg, #facc15, #f59e0b);
+    border-color: transparent;
+    color: #1c1300;
+    box-shadow: 0 10px 22px -14px rgba(250, 204, 21, 0.9);
+  }
+
+  /* Sozlamalardagi ko'rinish tanlovi */
+  .visibility-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 13px 14px;
+    border-radius: 16px;
+    border: 1px solid var(--gm-line);
+    background: rgba(148, 163, 184, 0.06);
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+
+  .visibility-option:has(input:checked) {
+    border-color: rgba(129, 140, 248, 0.55);
+    background: rgba(99, 102, 241, 0.16);
+  }
+
+  .visibility-option input[type="radio"] {
+    width: 18px;
+    height: 18px;
+    margin-top: 1px;
+    accent-color: #818cf8;
+  }
+
+  /* Vibe emoji paneli */
+  #vibe-emoji-panel {
+    border-radius: 18px;
+    border: 1px solid var(--gm-line);
+    background: rgba(15, 23, 42, 0.97);
+    box-shadow: 0 24px 50px -20px rgba(0, 0, 0, 0.95);
+    padding: 8px;
+  }
+
+  /* ---- Oynalar animatsiyasi ---- */
+  @keyframes gmVeilIn {
+    from {
+      opacity: 0;
     }
 
-    /* JS ba'zi oynalarda `hidden` klassini qo'shib qo'yadi — u har doim ustun bo'lsin. */
-    .gm-close.hidden {
-      display: none;
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes gmVeilOut {
+    from {
+      opacity: 1;
     }
 
-    .gm-field {
-      width: 100%;
-      border-radius: 14px;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      background: rgba(2, 6, 23, 0.55);
-      padding: 10px 14px;
-      font-size: 13px;
-      font-weight: 500;
-      color: #f8fafc;
-      outline: none;
-      transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+    to {
+      opacity: 0;
+    }
+  }
+
+  @keyframes gmModalIn {
+    from {
+      opacity: 0;
+      transform: translateY(14px) scale(0.985);
     }
 
-    .gm-field::placeholder {
-      color: #64748b;
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes gmModalOut {
+    from {
+      opacity: 1;
+      transform: translateY(0) scale(1);
     }
 
-    .gm-field:focus {
-      border-color: rgba(148, 163, 184, 0.45);
-      background: rgba(2, 6, 23, 0.78);
-      box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.14);
+    to {
+      opacity: 0;
+      transform: translateY(8px) scale(0.99);
     }
+  }
 
-    /* ---- Ochilish / yopilish animatsiyalari: barcha oynalarda bir xil ---- */
-    @keyframes gmVeilIn {
-      from {
-        opacity: 0;
-      }
+  .gm-veil {
+    animation: gmVeilIn 220ms ease-out both;
+  }
 
-      to {
-        opacity: 1;
-      }
-    }
+  /* Bottom sheet o'z slide animatsiyasiga ega. */
+  .gm-modal-card:not(.bottom-sheet):not(.gm-sheet) {
+    animation: gmModalIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
 
-    @keyframes gmVeilOut {
-      from {
-        opacity: 1;
-      }
+  .gm-veil.gm-closing {
+    animation: gmVeilOut 170ms ease-in both;
+  }
 
-      to {
-        opacity: 0;
-      }
-    }
+  .gm-closing .gm-modal-card,
+  .gm-closing.gm-modal-card {
+    animation: gmModalOut 170ms ease-in both;
+  }
 
-    @keyframes gmModalIn {
-      from {
-        opacity: 0;
-        transform: translateY(10px) scale(0.98);
-      }
+  .gm-sheet.gm-fade-in {
+    animation: gmModalIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
 
-      to {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-      }
-    }
+  .gm-veil.gm-closing .gm-sheet.gm-fade-in,
+  .gm-veil.gm-closing .gm-sheet {
+    animation: gmModalOut 170ms ease-in both;
+  }
 
-    @keyframes gmModalOut {
-      from {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-      }
-
-      to {
-        opacity: 0;
-        transform: translateY(6px) scale(0.99);
-      }
-    }
-
-    .gm-veil {
-      animation: gmVeilIn 220ms ease-out both;
-    }
-
-    /* Bottom sheet o'z slide animatsiyasiga ega — uni bu yerda istisno qilamiz. */
-    .gm-modal-card:not(.bottom-sheet) {
-      animation: gmModalIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
-    }
-
-    .gm-veil.gm-closing {
-      animation: gmVeilOut 170ms ease-in both;
-    }
-
+  @media (prefers-reduced-motion: reduce) {
+    .gm-veil,
+    .gm-modal-card:not(.bottom-sheet),
+    .gm-sheet.gm-fade-in,
+    .gm-veil.gm-closing,
     .gm-closing .gm-modal-card,
     .gm-closing.gm-modal-card {
-      animation: gmModalOut 170ms ease-in both;
+      animation-duration: 1ms;
+    }
+  }
+
+  /* ---- Pastki varaq (foydalanuvchi profili) ---- */
+  .bottom-sheet {
+    transform: translateY(105%);
+    transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+    max-height: 88dvh;
+    overflow-y: auto;
+    padding: 12px 18px calc(var(--gm-safe-bottom) + 18px);
+    border-radius: var(--gm-radius-lg) var(--gm-radius-lg) 0 0;
+    border-bottom: none;
+  }
+
+  .bottom-sheet.open {
+    transform: translateY(0);
+  }
+
+  .gm-sheet-grip {
+    touch-action: none;
+  }
+
+  #sheet-avatar {
+    width: 64px;
+    height: 64px;
+    flex: none;
+    border-radius: 9999px;
+    object-fit: cover;
+    background: #1f2937;
+    box-shadow: 0 10px 26px -14px rgba(0, 0, 0, 0.9);
+  }
+
+  #sheet-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 18px;
+    font-weight: 800;
+    line-height: 1.2;
+    color: var(--gm-text);
+  }
+
+  #sheet-username {
+    margin-top: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--gm-text-3);
+  }
+
+  #sheet-last-seen {
+    margin-top: 4px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.4;
+    color: var(--gm-text-3);
+  }
+
+  .gm-sheet-meta {
+    margin-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .gm-sheet-meta p {
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+
+  #sheet-vibe {
+    font-weight: 700;
+    color: #fde68a;
+  }
+
+  #sheet-nearby {
+    font-weight: 700;
+    color: #7dd3fc;
+  }
+
+  #sheet-place {
+    font-weight: 600;
+    color: var(--gm-accent);
+  }
+
+  #sheet-coords {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--gm-text-3);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---- Xabarnomalar (toast) — dock ustida, relsdan chapda ---- */
+  #toasts {
+    position: fixed;
+    left: 12px;
+    right: 5.25rem;
+    bottom: calc(var(--gm-safe-bottom) + 4.9rem);
+    z-index: var(--gm-z-toast);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    pointer-events: none;
+  }
+
+  .gm-toast {
+    pointer-events: auto;
+    border-radius: 16px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(15, 23, 42, 0.96);
+    padding: 11px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--gm-text);
+    box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.95);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    animation: gmToastIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .gm-toast.is-error {
+    border-color: rgba(252, 165, 165, 0.45);
+    background: rgba(220, 38, 38, 0.95);
+    color: #ffffff;
+  }
+
+  .gm-toast.is-leaving {
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+
+  @keyframes gmToastIn {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
     }
 
-    @media (prefers-reduced-motion: reduce) {
-      .gm-veil,
-      .gm-modal-card:not(.bottom-sheet),
-      .gm-veil.gm-closing,
-      .gm-closing .gm-modal-card,
-      .gm-closing.gm-modal-card {
-        animation-duration: 1ms;
-      }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  /* ---- Maxfiylik siyosati oynasi ---- */
+  .privacy-gate {
+    background:
+      radial-gradient(120% 80% at 12% 0%, rgba(56, 189, 248, 0.2), transparent 62%),
+      radial-gradient(120% 80% at 92% 100%, rgba(168, 85, 247, 0.18), transparent 62%),
+      rgba(2, 6, 23, 0.94);
+  }
+
+  .privacy-card {
+    box-shadow: 0 26px 70px -18px rgba(14, 165, 233, 0.45);
+  }
+
+  /* ---- Onboarding ---- */
+  #onboarding {
+    background:
+      radial-gradient(120% 70% at 50% 0%, rgba(99, 102, 241, 0.22), transparent 62%),
+      rgba(2, 6, 23, 0.97);
+  }
+
+  #onboarding-points > li {
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--gm-text-2);
+  }
+
+  /* ---- Reklama oynasi ---- */
+  #ad-modal {
+    background:
+      radial-gradient(120% 70% at 50% 0%, rgba(251, 191, 36, 0.14), transparent 60%),
+      rgba(2, 6, 23, 0.97);
+  }
+
+  #ad-progress {
+    height: 100%;
+    border-radius: 9999px;
+    background: linear-gradient(90deg, #fcd34d, #38bdf8);
+  }
+
+  #ad-image {
+    display: block;
+    width: 100%;
+    max-height: 52dvh;
+    object-fit: cover;
+  }
+
+  /* ---- Yuklanish / xato qatlamlari ---- */
+  #boot-overlay {
+    background:
+      radial-gradient(100% 70% at 50% 0%, rgba(16, 185, 129, 0.16), transparent 60%),
+      var(--gm-bg);
+  }
+
+  #boot-bar {
+    width: 168px;
+    height: 4px;
+    overflow: hidden;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.12);
+  }
+
+  #boot-bar > span {
+    display: block;
+    width: 45%;
+    height: 100%;
+    border-radius: 9999px;
+    background: var(--gm-accent);
+    animation: gmBootBar 1.2s ease-in-out infinite;
+  }
+
+  @keyframes gmBootBar {
+    0% {
+      transform: translateX(-110%);
     }
 
-    .no-scrollbar::-webkit-scrollbar {
-      display: none;
+    100% {
+      transform: translateX(240%);
+    }
+  }
+
+  /* ---- Yordamchi sinflar ---- */
+  .gm-fade-in {
+    animation: gmFadeIn 0.28s ease-out both;
+  }
+
+  @keyframes gmFadeIn {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
     }
 
-    .no-scrollbar {
-      -ms-overflow-style: none;
-      scrollbar-width: none;
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
     }
-  </style>
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  @media (max-width: 380px) {
+    :root {
+      --gm-pad: 10px;
+    }
+
+    .gm-header {
+      max-width: calc(100vw - 20px);
+    }
+
+    .gm-modal-card.gm-sheet,
+    .gm-sheet {
+      padding-left: 14px;
+      padding-right: 14px;
+    }
+
+    #ghost-btn {
+      padding: 0 12px;
+      font-size: 11.5px;
+    }
+  }
+
+  /* ---- Spotlight onboarding (guided tour) ---- */
+  #tour-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 1150;
+    pointer-events: none;
+  }
+
+  #tour-layer[hidden] {
+    display: none;
+  }
+
+  #tour-blocker {
+    position: absolute;
+    inset: 0;
+    background: transparent;
+    pointer-events: auto;
+  }
+
+  #tour-spot {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 0;
+    height: 0;
+    border-radius: 18px;
+    border: 2px solid rgba(52, 211, 153, 0.92);
+    background: transparent;
+    pointer-events: none;
+    box-shadow:
+      0 0 0 9999px rgba(2, 6, 23, 0.78),
+      0 0 0 6px rgba(52, 211, 153, 0.18),
+      0 0 34px rgba(52, 211, 153, 0.35);
+    transition: left 0.22s ease, top 0.22s ease, width 0.22s ease, height 0.22s ease;
+  }
+
+  #tour-tip {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: min(340px, calc(100vw - 24px));
+    padding: 16px;
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: linear-gradient(180deg, rgba(15, 23, 42, 0.98), rgba(2, 6, 23, 0.98));
+    color: var(--gm-text);
+    pointer-events: auto;
+    box-shadow:
+      0 26px 60px -22px rgba(0, 0, 0, 0.95),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    animation: gmFadeIn 0.22s ease-out both;
+  }
+
+  .gm-tour-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .gm-tour-count {
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--gm-accent);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .gm-tour-skip {
+    padding: 4px 6px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--gm-text-3);
+    cursor: pointer;
+  }
+
+  .gm-tour-skip:hover,
+  .gm-tour-skip:focus-visible {
+    color: #ffffff;
+  }
+
+  .gm-tour-title {
+    margin-top: 8px;
+    font-size: 16px;
+    font-weight: 800;
+    line-height: 1.3;
+    color: #ffffff;
+  }
+
+  .gm-tour-text {
+    margin-top: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.5;
+    color: var(--gm-text-2);
+  }
+
+  .gm-tour-actions {
+    margin-top: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .gm-tour-dots {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .gm-tour-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.22);
+    transition: width 0.2s ease, background 0.2s ease;
+  }
+
+  .gm-tour-dot.is-active {
+    width: 18px;
+    background: var(--gm-accent);
+  }
+</style>
   <style>
     .gm-meeting-page{margin:0;background:#020617;color:#ecfdf5;font:16px/1.4 system-ui,sans-serif;min-height:100dvh;overflow:auto}
     .gm-meeting-panel{box-sizing:border-box;min-height:100dvh;display:grid;grid-template-rows:auto minmax(230px,1fr) auto;max-width:1240px;margin:auto}
@@ -667,7 +1765,7 @@
   </style>
 </head>
 
-<body class="h-full overflow-hidden bg-gray-950 font-sans text-white antialiased">
+  <body class="h-full overflow-hidden bg-gray-950 font-sans text-white antialiased">
   <template id="meeting-preview-template">
     <main class="gm-meeting-panel">
       <header class="gm-meeting-top">
@@ -701,90 +1799,79 @@
       </footer>
     </main>
   </template>
-
   <div id="map" role="application" aria-label="GeniMap xaritasi"></div>
 
-  <header
-    class="pointer-events-none fixed left-0 right-0 top-0 z-[500] px-4 pt-[calc(env(safe-area-inset-top)+0.6rem)]">
-    <div
-      class="pointer-events-auto inline-flex max-w-[17rem] items-center gap-2.5 rounded-full bg-gray-950/70 py-1.5 pl-1.5 pr-3.5 shadow-[0_12px_32px_-18px_rgba(0,0,0,0.95)] ring-1 ring-white/10 backdrop-blur-xl">
-      <span
-        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400/90 to-teal-600/90 text-[15px] leading-none shadow-[0_0_18px_-5px_rgba(16,185,129,0.9)]">📍</span>
-      <div class="min-w-0">
-        <div class="flex items-baseline gap-1.5">
-          <p class="shrink-0 text-[13px] font-extrabold leading-none tracking-tight">GeniMap</p>
-          <span class="h-1 w-1 shrink-0 self-center rounded-full bg-white/25"></span>
-          <p id="online-count" class="min-w-0 truncate text-[11px] font-medium leading-none text-gray-400">Yaqin
-            atrof ko'rilmoqda…</p>
+  <!-- Yuqori HUD: bitta oqim — sarlavha, doira chiplari va story qatori -->
+  <div class="gm-top-stack">
+    <header class="gm-header">
+      <span class="gm-brand-badge" aria-hidden="true">📍</span>
+      <div class="gm-header-text">
+        <div class="gm-header-row">
+          <p class="gm-brand-name">GeniMap</p>
+          <span class="gm-brand-sep" aria-hidden="true"></span>
+          <p id="online-count" class="gm-online">Yaqin atrof ko'rilmoqda…</p>
         </div>
-        <p id="my-place"
-          class="mt-1 hidden max-w-[56vw] truncate text-[10.5px] font-semibold leading-none text-emerald-300"></p>
+        <p id="my-place" class="gm-my-place hidden"></p>
       </div>
-    </div>
-  </header>
+    </header>
 
-  <!-- Rejim almashtirgich: Oila / Do'stlar / custom doiralar / Ommaviy -->
-  <div id="mode-strip" class="pointer-events-none fixed left-0 right-0 z-[500] px-4"
-    style="top: calc(env(safe-area-inset-top) + 3.75rem);">
-    <div id="mode-list" class="no-scrollbar pointer-events-auto flex items-center gap-1.5 overflow-x-auto pb-1.5">
+    <!-- Rejim almashtirgich: Oila / Do'stlar / custom doiralar / Ommaviy -->
+    <div id="mode-strip">
+      <div id="mode-list" class="no-scrollbar"></div>
     </div>
-  </div>
 
-  <div id="ads-strip" class="pointer-events-none fixed left-0 right-0 z-[500] px-4 pt-2"
-    style="top: calc(env(safe-area-inset-top) + 6.5rem);">
-    <div id="ads-list" class="no-scrollbar pointer-events-auto flex items-start gap-3 overflow-x-auto pb-1"></div>
+    <div id="ads-strip">
+      <div id="ads-list" class="no-scrollbar"></div>
+    </div>
   </div>
 
   <!-- O'ng amallar: yagona shisha rels, teng tugmalar -->
   <div
-    class="gm-rail fixed bottom-[calc(env(safe-area-inset-bottom)+4.6rem)] right-3 z-[550] flex flex-col items-center gap-1.5 rounded-[22px] p-1.5 ring-1 ring-white/10">
+    class="gm-rail fixed bottom-[calc(env(safe-area-inset-bottom)+4.9rem)] right-3 z-[550] flex flex-col items-center gap-1.5 rounded-[22px] p-1.5 ring-1 ring-white/10">
     <button id="search-users-btn" type="button" class="gm-rail-btn"
       aria-label="Xaritadagi odamlarni qidirish" aria-haspopup="dialog" aria-controls="search-modal">
-      <span class="gm-rail-ico">🔍</span>
+      <span class="gm-rail-ico" aria-hidden="true">🔍</span>
       <span class="gm-rail-lbl">Qidiruv</span>
     </button>
     <button id="vibe-btn" type="button" class="gm-rail-btn is-accent"
       aria-label="Kayfiyat qo'yish" aria-haspopup="dialog" aria-controls="vibe-modal">
-      <span class="gm-rail-ico">✨</span>
+      <span class="gm-rail-ico" aria-hidden="true">✨</span>
       <span class="gm-rail-lbl">Kayfiyat</span>
       <span id="vibe-dot"
         class="absolute right-1 top-1 hidden h-3 w-3 rounded-full bg-amber-400 ring-2 ring-gray-950"></span>
     </button>
     <button id="recap-btn" type="button" class="gm-rail-btn"
       aria-label="Haftalik xulosa" aria-haspopup="dialog" aria-controls="recap-modal">
-      <span class="gm-rail-ico">📊</span>
+      <span class="gm-rail-ico" aria-hidden="true">📊</span>
       <span class="gm-rail-lbl">Xulosa</span>
     </button>
     <button id="settings-btn" type="button" class="gm-rail-btn"
       aria-label="Maxfiylik sozlamalari" aria-haspopup="dialog" aria-controls="settings-modal">
-      <span class="gm-rail-ico">⚙️</span>
+      <span class="gm-rail-ico" aria-hidden="true">⚙️</span>
       <span class="gm-rail-lbl">Maxfiylik</span>
     </button>
     <button id="friends-btn" type="button" class="gm-rail-btn"
       aria-label="Do'stlar ro'yxati" aria-haspopup="dialog" aria-controls="friends-modal">
-      <span class="gm-rail-ico">👥</span>
+      <span class="gm-rail-ico" aria-hidden="true">👥</span>
       <span class="gm-rail-lbl">Do'stlar</span>
       <span id="requests-badge"
         class="absolute right-1 top-1 hidden min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 py-0.5 text-[10px] font-extrabold leading-none text-white shadow-lg ring-2 ring-gray-950">0</span>
     </button>
   </div>
 
-  <!-- Pastki dock: chapda ixcham joylashuv tugmasi, o'ngda Sharpa -->
+  <!-- Pastki dock: chapda joylashuv tugmasi, o'ngda Sharpa -->
   <div
-    class="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom)+0.85rem)] left-3 right-3 z-[560] flex items-center justify-between gap-2">
-    <button id="locate-btn" type="button"
-      class="pointer-events-auto flex h-11 max-w-[68%] items-center gap-2 rounded-full bg-gray-950/80 pl-1.5 pr-4 text-[12.5px] font-extrabold tracking-tight text-white shadow-[0_16px_38px_-18px_rgba(16,185,129,0.95)] ring-1 ring-white/10 backdrop-blur-xl transition active:scale-[0.97] disabled:cursor-wait disabled:opacity-70"
+    class="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] left-3 right-3 z-[560] flex items-center justify-between gap-2">
+    <button id="locate-btn" type="button" class="pointer-events-auto"
       aria-label="Joylashuvimni yangilash">
-      <span id="locate-btn-icon"
-        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 text-[14px] leading-none shadow-[0_0_18px_-4px_rgba(16,185,129,0.95)]">📍</span>
-      <span id="locate-btn-label" class="min-w-0 truncate leading-none">Joylashuvimni yangilash</span>
+      <span id="locate-btn-icon" aria-hidden="true">📍</span>
+      <span id="locate-btn-label">Joylashuvimni yangilash</span>
     </button>
 
-    <button id="ghost-btn" type="button"
-      class="pointer-events-auto flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-purple-600/95 via-fuchsia-600/95 to-indigo-600/95 px-3.5 text-[11px] font-extrabold text-white shadow-[0_16px_34px_-18px_rgba(168,85,247,0.95)] ring-1 ring-white/20 backdrop-blur-xl transition active:scale-[0.97]"
+    <button id="ghost-btn" type="button" class="pointer-events-auto"
       aria-label="Sharpa rejimi (Premium)" aria-haspopup="dialog" aria-controls="ghost-modal">
-      <span class="text-[14px] leading-none">👻</span>
-      <span class="leading-none">Sharpa<span class="hidden min-[430px]:inline"> (Premium)</span></span>
+      <span class="gm-dock-ico" aria-hidden="true">👻</span>
+      <span>Sharpa<span class="hidden min-[430px]:inline"> (Premium)</span></span>
     </button>
   </div>
 
@@ -792,74 +1879,64 @@
   <div id="circles-modal"
     class="fixed inset-0 z-[900] hidden gm-veil items-end justify-center bg-gray-950/75 backdrop-blur-md sm:items-center sm:p-5"
     role="dialog" aria-modal="true" aria-labelledby="circles-title">
-    <div
-      class="gm-modal-card no-scrollbar gm-fade-in max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-[26px] p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] sm:rounded-[26px]">
-      <div class="flex items-start justify-between gap-3">
-        <div>
-          <h2 id="circles-title" class="text-[17px] font-extrabold leading-tight tracking-tight text-white">🧩
-            Doiralar</h2>
-          <p class="mt-1 text-[11.5px] leading-relaxed text-gray-400">Rejimni tanlang — xaritada faqat shu doira
-            a'zolari ko'rinadi.</p>
+    <div class="gm-modal-card gm-sheet gm-fade-in no-scrollbar">
+      <div class="gm-sheet-grip sm:hidden" aria-hidden="true"></div>
+      <div class="gm-modal-head">
+        <div class="min-w-0">
+          <h2 id="circles-title" class="gm-modal-title">🧩 Doiralar</h2>
+          <p class="gm-modal-desc">Rejimni tanlang — xaritada faqat shu doira a'zolari ko'rinadi.</p>
         </div>
         <button id="circles-close" type="button" aria-label="Yopish" class="gm-close">✕</button>
       </div>
 
-      <div class="mt-4 rounded-2xl bg-white/[0.04] p-3.5 ring-1 ring-white/10">
+      <div class="gm-card mt-4">
         <div class="flex items-center gap-3">
           <span id="circle-current-emoji"
-            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/[0.06] text-xl leading-none ring-1 ring-white/10">🏠</span>
+            class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/[0.06] text-xl leading-none ring-1 ring-white/10">🏠</span>
           <div class="min-w-0 flex-1">
-            <p id="circle-current-name" class="truncate text-sm font-extrabold leading-tight text-white">Oila</p>
-            <p id="circle-current-meta" class="mt-0.5 truncate text-[11px] text-gray-400">Yuklanmoqda…</p>
+            <p id="circle-current-name" class="truncate text-[15px] font-extrabold leading-tight text-white">Oila</p>
+            <p id="circle-current-meta" class="mt-0.5 truncate text-xs text-gray-400">Yuklanmoqda…</p>
           </div>
           <button id="circle-sharing-btn" type="button" aria-pressed="true"
-            class="shrink-0 rounded-full bg-emerald-400/15 px-3 py-1.5 text-[11px] font-extrabold text-emerald-300 ring-1 ring-emerald-400/40 transition active:scale-95">Ulashish</button>
+            class="gm-btn gm-btn-sm shrink-0 rounded-full bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/40">Ulashish</button>
         </div>
-        <p id="circle-sharing-hint" class="mt-2 text-[10.5px] leading-snug text-gray-500"></p>
-        <div class="mt-2.5 flex gap-2">
-          <button id="circle-link-btn" type="button"
-            class="flex-1 rounded-xl bg-white/[0.06] px-3 py-2 text-[11.5px] font-bold text-gray-200 ring-1 ring-white/10 transition hover:bg-white/10 active:scale-[0.98]">🔗
-            Taklif havolasi</button>
-          <button id="circle-delete-btn" type="button"
-            class="hidden shrink-0 rounded-xl bg-rose-500/10 px-3 py-2 text-[11.5px] font-bold text-rose-300 ring-1 ring-rose-400/30 transition hover:bg-rose-500/15 active:scale-[0.98]">🗑
-            O'chirish</button>
+        <p id="circle-sharing-hint" class="mt-2.5 text-xs leading-snug text-gray-400"></p>
+        <div class="mt-3 flex gap-2">
+          <button id="circle-link-btn" type="button" class="gm-btn gm-btn-soft gm-btn-sm flex-1">🔗 Taklif havolasi</button>
+          <button id="circle-delete-btn" type="button" class="gm-btn gm-btn-danger gm-btn-sm hidden shrink-0">🗑 O'chirish</button>
         </div>
       </div>
 
       <div id="circle-invites-wrap" class="mt-4 hidden">
-        <p class="text-[11px] font-extrabold uppercase tracking-wide text-amber-300">🔔 Kelgan takliflar</p>
-        <p class="mt-0.5 text-[10.5px] leading-snug text-gray-500">Tasdiqlasangiz, a'zo shu doirada bir-birini
-          ko'radi.</p>
-        <ul id="circle-invites" class="mt-2 space-y-2"></ul>
+        <p class="gm-section-title text-amber-300">🔔 Kelgan takliflar</p>
+        <p class="gm-section-hint">Tasdiqlasangiz, a'zo shu doirada bir-birini ko'radi.</p>
+        <ul id="circle-invites" class="mt-2.5 space-y-2"></ul>
       </div>
 
       <div id="circle-members-block" class="mt-4">
-        <p class="text-[11px] font-extrabold uppercase tracking-wide text-gray-400">Doiradagilar</p>
-        <ul id="circle-members" class="mt-2 space-y-2"></ul>
-        <p id="circle-members-empty"
-          class="mt-2 rounded-xl border border-dashed border-white/10 px-3 py-2 text-center text-[11px] font-medium text-gray-500">
+        <p class="gm-section-title">Doiradagilar</p>
+        <ul id="circle-members" class="mt-2.5 space-y-2"></ul>
+        <p id="circle-members-empty" class="gm-empty-state">
           Hozircha a'zo yo'q — pastdan taklif qiling.</p>
 
         <div class="mt-3 flex items-center gap-2">
           <input id="circle-invite-input" type="search" placeholder="@username yoki ism…" autocomplete="off"
             class="gm-field min-w-0 flex-1">
-          <button id="circle-invite-search" type="button"
-            class="shrink-0 rounded-xl bg-white/10 px-3 py-2 text-[11px] font-extrabold text-gray-100 ring-1 ring-white/10 transition hover:bg-white/15 active:scale-95 disabled:opacity-50">Qidirish</button>
+          <button id="circle-invite-search" type="button" class="gm-btn gm-btn-soft gm-btn-sm shrink-0">Qidirish</button>
         </div>
         <ul id="circle-invite-results" class="no-scrollbar mt-2 hidden max-h-44 space-y-1.5 overflow-y-auto"></ul>
       </div>
 
-      <div class="mt-5 border-t border-white/10 pt-4">
-        <p class="text-[11px] font-extrabold uppercase tracking-wide text-gray-400">Yangi doira</p>
+      <div class="gm-divider">
+        <p class="gm-section-title">Yangi doira</p>
         <input id="circle-name-input" type="text" maxlength="40" placeholder="Nomi (masalan, Kursdoshlar)"
-          autocomplete="off" class="gm-field mt-2">
-        <div id="circle-emoji-row" class="mt-2 flex flex-wrap gap-1.5"></div>
-        <button id="circle-create-btn" type="button"
-          class="mt-2.5 w-full rounded-xl bg-gradient-to-r from-emerald-400 to-teal-400 px-4 py-2.5 text-[13px] font-extrabold text-gray-950 shadow-lg shadow-emerald-500/20 transition active:scale-[0.98]">➕
-          Doira yaratish</button>
+          autocomplete="off" class="gm-field mt-2.5">
+        <div id="circle-emoji-row" class="mt-2.5 flex flex-wrap gap-1.5"></div>
+        <button id="circle-create-btn" type="button" class="gm-btn gm-btn-primary mt-3 w-full">
+          ➕ Doira yaratish</button>
       </div>
 
-      <p id="circles-status" class="mt-3 min-h-[1rem] text-center text-[11px] font-medium text-gray-400"></p>
+      <p id="circles-status" class="mt-3 min-h-[1rem] text-center text-xs font-medium text-gray-400"></p>
     </div>
   </div>
 
@@ -867,7 +1944,7 @@
   </div>
 
   <section id="bottom-sheet"
-    class="bottom-sheet gm-modal-card fixed bottom-0 left-0 right-0 z-[700] rounded-t-[26px] p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]"
+    class="bottom-sheet gm-modal-card fixed bottom-0 left-0 right-0 z-[700]"
     role="dialog" aria-modal="true" aria-label="Foydalanuvchi ma'lumotlari">
     <div class="mx-auto mb-4 h-1 w-10 rounded-full bg-white/20"></div>
 
@@ -876,39 +1953,39 @@
         class="h-16 w-16 shrink-0 rounded-full border-2 border-white/15 bg-gray-800 object-cover shadow-[0_10px_26px_-14px_rgba(0,0,0,0.9)]">
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-1.5">
-          <p id="sheet-name" class="truncate text-lg font-extrabold leading-tight text-white">Ism</p>
+          <p id="sheet-name">Ism</p>
           <span id="sheet-pioneer"
-            class="hidden shrink-0 rounded-full bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-200 ring-1 ring-amber-300/30">⚡ Pioneer</span>
+            class="hidden shrink-0 rounded-full bg-amber-400/20 px-2 py-0.5 text-[11px] font-extrabold text-amber-200 ring-1 ring-amber-300/30">⚡ Pioneer</span>
         </div>
-        <p id="sheet-username" class="mt-0.5 truncate text-sm font-medium text-gray-400">@username</p>
-        <p id="sheet-last-seen" class="mt-1 text-xs font-medium text-gray-400">Oxirgi marta: hozir</p>
-        <p id="sheet-vibe" class="mt-1 hidden truncate text-xs font-bold text-amber-200"></p>
-        <p id="sheet-nearby" class="mt-1 hidden text-xs font-bold text-sky-300"></p>
-        <p id="sheet-place" class="mt-1 hidden truncate text-xs font-semibold text-emerald-300"></p>
-        <p id="sheet-coords" class="mt-1 hidden text-[11px] font-medium text-gray-500"></p>
+        <p id="sheet-username">@username</p>
+        <p id="sheet-last-seen">Oxirgi marta: hozir</p>
+        <div class="gm-sheet-meta">
+          <p id="sheet-vibe" class="hidden"></p>
+          <p id="sheet-nearby" class="hidden"></p>
+          <p id="sheet-place" class="hidden"></p>
+          <p id="sheet-coords" class="hidden"></p>
+        </div>
       </div>
     </div>
 
-    <button id="ping-btn" type="button"
-      class="mt-5 w-full rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 px-4 py-3.5 text-base font-extrabold text-gray-950 shadow-lg shadow-emerald-500/20 transition active:scale-[0.98] disabled:opacity-60">
+    <button id="ping-btn" type="button" class="gm-btn gm-btn-primary mt-5 w-full text-[15px]">
       Qayerdasan? 📣
     </button>
 
-    <button id="friend-btn" type="button"
-      class="mt-5 hidden w-full rounded-2xl bg-gradient-to-r from-indigo-500 to-sky-500 px-4 py-3.5 text-base font-extrabold text-white shadow-lg shadow-indigo-500/25 transition active:scale-[0.98] disabled:opacity-60">
+    <button id="friend-btn" type="button" class="gm-btn gm-btn-accent mt-4 hidden w-full text-[15px]">
       ➕ Do'stlikka chorlash
     </button>
 
-    <button id="sheet-close" type="button"
-      class="mt-3 w-full rounded-xl bg-white/[0.06] px-4 py-2.5 text-[13px] font-semibold text-gray-300 ring-1 ring-white/10 transition hover:bg-white/10 active:scale-[0.99]">
+    <button id="sheet-close" type="button" class="gm-btn gm-btn-soft mt-3 w-full text-[13.5px]">
       Yopish
     </button>
   </section>
 
   <div id="ghost-modal"
-    class="fixed inset-0 z-[900] hidden gm-veil items-center justify-center bg-gray-950/75 p-5 backdrop-blur-md" role="dialog"
-    aria-modal="true" aria-labelledby="ghost-title">
-    <div class="gm-modal-card gm-modal-accent w-full max-w-sm rounded-[26px] p-6 text-center">
+    class="fixed inset-0 z-[900] hidden gm-veil items-end justify-center bg-gray-950/75 backdrop-blur-md sm:items-center sm:p-5"
+    role="dialog" aria-modal="true" aria-labelledby="ghost-title">
+    <div class="gm-modal-card gm-sheet gm-sheet--narrow gm-fade-in text-center">
+      <div class="gm-sheet-grip sm:hidden" aria-hidden="true"></div>
       <div
         class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-purple-500/15 text-3xl leading-none ring-1 ring-purple-300/25">
         👻</div>
@@ -919,109 +1996,103 @@
         Tez orada: xaritada ko'rinmasdan do'stlarni kuzatish. Hozircha
         <span class="font-semibold text-purple-200">«Hech kimga»</span> rejimini sinab ko'ring.
       </p>
-      <div class="mt-5 space-y-2 rounded-2xl bg-black/25 p-3 text-xs text-purple-200/90 ring-1 ring-white/10">
-        <p class="flex items-center gap-2"><span>🫥</span> Xaritada ko'rinmaslik</p>
-        <p class="flex items-center gap-2"><span>👀</span> Do'stlarni anonim kuzatish</p>
-        <p class="flex items-center gap-2"><span>⚡</span> Premium foydalanuvchilar uchun</p>
+      <div class="mt-5 space-y-2 rounded-2xl bg-black/25 p-3.5 text-[13px] text-purple-200/90 ring-1 ring-white/10">
+        <p class="flex items-center gap-2"><span aria-hidden="true">🫥</span> Xaritada ko'rinmaslik</p>
+        <p class="flex items-center gap-2"><span aria-hidden="true">👀</span> Do'stlarni anonim kuzatish</p>
+        <p class="flex items-center gap-2"><span aria-hidden="true">⚡</span> Premium foydalanuvchilar uchun</p>
       </div>
-      <button id="ghost-close" type="button"
-        class="mt-5 w-full rounded-2xl bg-white/10 px-4 py-3 text-sm font-bold text-white ring-1 ring-white/15 transition hover:bg-white/15 active:scale-[0.99]">
+      <button id="ghost-close" type="button" class="gm-btn gm-btn-soft mt-5 w-full">
         Tushundim
       </button>
     </div>
   </div>
 
   <div id="settings-modal"
-    class="fixed inset-0 z-[900] hidden gm-veil items-center justify-center bg-gray-950/75 p-5 backdrop-blur-md" role="dialog"
-    aria-modal="true" aria-labelledby="settings-title">
-    <div class="gm-modal-card no-scrollbar max-h-[85vh] w-full max-w-sm overflow-y-auto rounded-[26px] p-5">
-      <div class="flex items-start justify-between gap-3">
-        <div>
-          <h2 id="settings-title" class="text-[17px] font-extrabold leading-tight tracking-tight text-white">⚙️ Maxfiylik</h2>
-          <p class="mt-1 text-[11.5px] leading-relaxed text-gray-400">Kim sizni ko'rishini o'zingiz tanlaysiz 👇</p>
+    class="fixed inset-0 z-[900] hidden gm-veil items-end justify-center bg-gray-950/75 backdrop-blur-md sm:items-center sm:p-5"
+    role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="gm-modal-card gm-sheet no-scrollbar">
+      <div class="gm-sheet-grip sm:hidden" aria-hidden="true"></div>
+      <div class="gm-modal-head">
+        <div class="min-w-0">
+          <h2 id="settings-title" class="gm-modal-title">⚙️ Maxfiylik</h2>
+          <p class="gm-modal-desc">Kim sizni ko'rishini o'zingiz tanlaysiz 👇</p>
         </div>
-        <button id="settings-close" type="button" aria-label="Yopish"
-          class="gm-close">
-          ✕
-        </button>
+        <button id="settings-close" type="button" aria-label="Yopish" class="gm-close">✕</button>
       </div>
 
       <div class="mt-5 space-y-2">
-        <label
-          class="visibility-option flex cursor-pointer items-start gap-3 rounded-2xl bg-white/[0.04] p-3.5 ring-1 ring-white/10 transition">
-          <input type="radio" name="visibility" value="all" class="mt-0.5 h-4 w-4 shrink-0 accent-indigo-500">
+        <label class="visibility-option bg-white/5 ring-1 ring-white/5">
+          <input type="radio" name="visibility" value="all">
           <span class="min-w-0 flex-1">
-            <span class="block text-sm font-semibold text-gray-100">Hammaga 🌍</span>
-            <span class="mt-1 block text-sm font-normal leading-snug text-gray-400">Sizni hamma ko'radi, siz ham hammasini.</span>
+            <span class="block text-[14px] font-semibold text-gray-100">Hammaga 🌍</span>
+            <span class="mt-1 block text-[12.5px] font-normal leading-snug text-gray-400">Sizni hamma ko'radi, siz ham hammasini.</span>
           </span>
         </label>
-        <label
-          class="visibility-option flex cursor-pointer items-start gap-3 rounded-2xl bg-white/[0.04] p-3.5 ring-1 ring-white/10 transition">
-          <input type="radio" name="visibility" value="friends" class="mt-0.5 h-4 w-4 shrink-0 accent-indigo-500">
+        <label class="visibility-option bg-white/5 ring-1 ring-white/5">
+          <input type="radio" name="visibility" value="friends">
           <span class="min-w-0 flex-1">
-            <span class="block text-sm font-semibold text-gray-100">Faqat do'stlarga 🤝</span>
-            <span class="mt-1 block text-sm font-normal leading-snug text-gray-400">Faqat do'stlar ko'radi, siz ham faqat ularni.</span>
+            <span class="block text-[14px] font-semibold text-gray-100">Faqat do'stlarga 🤝</span>
+            <span class="mt-1 block text-[12.5px] font-normal leading-snug text-gray-400">Faqat do'stlar ko'radi, siz ham faqat ularni.</span>
           </span>
         </label>
-        <label
-          class="visibility-option flex cursor-pointer items-start gap-3 rounded-2xl bg-white/[0.04] p-3.5 ring-1 ring-white/10 transition">
-          <input type="radio" name="visibility" value="none" class="mt-0.5 h-4 w-4 shrink-0 accent-indigo-500">
+        <label class="visibility-option bg-white/5 ring-1 ring-white/5">
+          <input type="radio" name="visibility" value="none">
           <span class="min-w-0 flex-1">
-            <span class="block text-sm font-semibold text-gray-100">Hech kimga 🚫</span>
-            <span class="mt-1 block text-sm font-normal leading-snug text-gray-400">Xaritadan yo'qolasiz va hech kimni ko'rmaysiz.</span>
+            <span class="block text-[14px] font-semibold text-gray-100">Hech kimga 🚫</span>
+            <span class="mt-1 block text-[12.5px] font-normal leading-snug text-gray-400">Xaritadan yo'qolasiz va hech kimni ko'rmaysiz.</span>
           </span>
         </label>
       </div>
 
-      <div class="mt-4 space-y-4 border-t border-white/10 pt-4">
+      <div class="gm-divider space-y-5">
         <div>
           <div class="flex items-center justify-between gap-2">
-            <p class="text-[11px] font-extrabold uppercase tracking-wide text-rose-300">🚫 Hech qachon ulashilmasin
-            </p>
+            <p class="gm-section-title text-rose-300">🚫 Hech qachon ulashilmasin</p>
             <span id="never-count"
-              class="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-extrabold text-rose-200 ring-1 ring-rose-400/25">0</span>
+              class="gm-badge-count bg-rose-500/15 text-rose-200 ring-1 ring-rose-400/25">0</span>
           </div>
-          <p class="mt-1 text-[10px] leading-snug text-gray-500">Bu odamlar sizni ko'rmaydi, siz ham ularni
-            ko'rmaysiz.</p>
+          <p class="gm-section-hint">Bu odamlar sizni ko'rmaydi, siz ham ularni ko'rmaysiz.</p>
           <input id="never-search" type="search" placeholder="@username yoki ism…" autocomplete="off"
-            class="mt-2 w-full rounded-xl bg-white/5 px-3 py-2 text-xs font-medium text-white placeholder-gray-500 ring-1 ring-white/10 outline-none focus:ring-2 focus:ring-rose-400/60">
-          <ul id="never-results" class="no-scrollbar mt-1.5 hidden max-h-36 space-y-1 overflow-y-auto"></ul>
-          <ul id="never-list" class="mt-1.5 space-y-1.5"></ul>
-          <p id="never-empty"
-            class="mt-1.5 rounded-xl border border-dashed border-white/10 px-3 py-2 text-center text-[10px] font-medium text-gray-500">
+            class="gm-field mt-2.5">
+          <ul id="never-results" class="no-scrollbar mt-2 hidden max-h-36 space-y-1.5 overflow-y-auto"></ul>
+          <ul id="never-list" class="mt-2 space-y-1.5"></ul>
+          <p id="never-empty" class="gm-empty-state hidden">
             Hozircha bo'sh — hech kimni tanlamagansiz.</p>
         </div>
 
         <div>
           <div class="flex items-center justify-between gap-2">
-            <p class="text-[11px] font-extrabold uppercase tracking-wide text-emerald-300">✅ Har doim ulashish
-            </p>
+            <p class="gm-section-title text-emerald-300">✅ Har doim ulashish</p>
             <span id="always-count"
-              class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-extrabold text-emerald-200 ring-1 ring-emerald-400/25">0</span>
+              class="gm-badge-count bg-emerald-500/15 text-emerald-200 ring-1 ring-emerald-400/25">0</span>
           </div>
-          <p class="mt-1 text-[10px] leading-snug text-gray-500">«Hech kimga» rejimida ham shu odamlar sizni
-            ko'radi.</p>
+          <p class="gm-section-hint">«Hech kimga» rejimida ham shu odamlar sizni ko'radi.</p>
           <input id="always-search" type="search" placeholder="@username yoki ism…" autocomplete="off"
-            class="mt-2 w-full rounded-xl bg-white/5 px-3 py-2 text-xs font-medium text-white placeholder-gray-500 ring-1 ring-white/10 outline-none focus:ring-2 focus:ring-emerald-400/60">
-          <ul id="always-results" class="no-scrollbar mt-1.5 hidden max-h-36 space-y-1 overflow-y-auto"></ul>
-          <ul id="always-list" class="mt-1.5 space-y-1.5"></ul>
-          <p id="always-empty"
-            class="mt-1.5 rounded-xl border border-dashed border-white/10 px-3 py-2 text-center text-[10px] font-medium text-gray-500">
+            class="gm-field mt-2.5">
+          <ul id="always-results" class="no-scrollbar mt-2 hidden max-h-36 space-y-1.5 overflow-y-auto"></ul>
+          <ul id="always-list" class="mt-2 space-y-1.5"></ul>
+          <p id="always-empty" class="gm-empty-state hidden">
             Hozircha bo'sh — hech kimni tanlamagansiz.</p>
         </div>
       </div>
 
-      <p class="mt-3 text-center text-[11px] font-medium text-gray-500">Tanlov darhol saqlanadi.</p>
-      <p id="settings-status" class="mt-1 min-h-[1rem] text-center text-xs font-medium text-gray-400"></p>
+      <p class="mt-4 text-center text-xs font-medium text-gray-400">Tanlov darhol saqlanadi.</p>
+      <p id="settings-status" class="mt-1 min-h-[1rem] text-center text-xs font-medium text-gray-300"></p>
 
-      <div class="mt-5 border-t border-white/10 pt-4">
-        <button id="settings-privacy-btn" type="button"
-          class="flex w-full items-center justify-between gap-3 rounded-2xl bg-white/5 px-3.5 py-3 text-left ring-1 ring-white/10 transition hover:bg-white/10 active:scale-[0.99]">
+      <div class="gm-divider">
+        <button id="settings-privacy-btn" type="button" class="gm-btn gm-btn-soft w-full !justify-between text-left">
           <span class="min-w-0">
-            <span class="block text-sm font-semibold text-gray-100">🔒 Maxfiylik siyosati va ma'lumotlarni o'chirish</span>
-            <span class="mt-0.5 block text-[11px] leading-snug text-gray-400">Siyosatni qayta o'qish va o'chirish so'rovi uchun email</span>
+            <span class="block text-[13.5px] font-semibold text-gray-100">🔒 Maxfiylik siyosati va ma'lumotlarni o'chirish</span>
+            <span class="mt-0.5 block text-[11.5px] font-normal leading-snug text-gray-400">Siyosatni qayta o'qish va o'chirish so'rovi uchun email</span>
           </span>
-          <span class="shrink-0 text-lg leading-none text-gray-400">›</span>
+          <span class="shrink-0 text-lg leading-none text-gray-400" aria-hidden="true">›</span>
+        </button>
+        <button id="tour-start-btn" type="button" class="gm-btn gm-btn-soft mt-2 w-full !justify-between text-left">
+          <span class="min-w-0">
+            <span class="block text-[13.5px] font-semibold text-gray-100">🧭 Yordam: interaktiv tur</span>
+            <span class="mt-0.5 block text-[11.5px] font-normal leading-snug text-gray-400">Doiralar, takliflar, ulashish va joylashuvni qayta ko'rsatish</span>
+          </span>
+          <span class="shrink-0 text-lg leading-none text-gray-400" aria-hidden="true">›</span>
         </button>
       </div>
     </div>
@@ -1030,39 +2101,30 @@
   <div id="vibe-modal"
     class="fixed inset-0 z-[900] hidden gm-veil items-end justify-center bg-gray-950/75 backdrop-blur-md sm:items-center sm:p-5"
     role="dialog" aria-modal="true" aria-labelledby="vibe-title">
-    <div
-      class="gm-modal-card no-scrollbar gm-fade-in max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-[26px] p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] sm:rounded-[26px]">
-      <div class="flex items-start justify-between gap-3">
-        <div>
-          <h2 id="vibe-title" class="text-[17px] font-extrabold leading-tight tracking-tight text-white">✨ Kayfiyat</h2>
-          <p class="mt-1 text-[11.5px] leading-relaxed text-gray-400">Do'stlaringiz xaritada nima
-            qilayotganingizni ko'radi.</p>
+    <div class="gm-modal-card gm-sheet gm-fade-in no-scrollbar">
+      <div class="gm-sheet-grip sm:hidden" aria-hidden="true"></div>
+      <div class="gm-modal-head">
+        <div class="min-w-0">
+          <h2 id="vibe-title" class="gm-modal-title">✨ Kayfiyat</h2>
+          <p class="gm-modal-desc">Do'stlaringiz xaritada nima qilayotganingizni ko'radi.</p>
         </div>
-        <button id="vibe-close" type="button" aria-label="Yopish"
-          class="gm-close">
-          ✕
-        </button>
+        <button id="vibe-close" type="button" aria-label="Yopish" class="gm-close">✕</button>
       </div>
 
       <div id="vibe-current"
         class="mt-4 hidden rounded-2xl bg-gradient-to-r from-amber-400/20 to-fuchsia-500/20 p-3.5 ring-1 ring-amber-300/30">
         <p class="text-[11px] font-extrabold uppercase tracking-wide text-amber-200">Hozir</p>
         <p id="vibe-current-text" class="mt-1 truncate text-sm font-extrabold text-white"></p>
-        <p id="vibe-current-until" class="mt-1 text-[11px] font-medium text-amber-100/70"></p>
+        <p id="vibe-current-until" class="mt-1 text-xs font-medium text-amber-100/80"></p>
       </div>
 
-      <p class="mt-5 text-[11px] font-extrabold uppercase tracking-wide text-gray-400">Nima qilyapsiz?</p>
+      <p class="gm-section-title mt-5">Nima qilyapsiz?</p>
       <div class="mt-2 flex flex-wrap gap-2">
-        <button type="button" data-vibe="☕ Kofe"
-          class="vibe-chip rounded-full bg-white/5 px-3 py-2 text-xs font-bold text-gray-200 ring-1 ring-white/10 transition active:scale-95">☕ Kofe</button>
-        <button type="button" data-vibe="🏋️ Zal"
-          class="vibe-chip rounded-full bg-white/5 px-3 py-2 text-xs font-bold text-gray-200 ring-1 ring-white/10 transition active:scale-95">🏋️ Zal</button>
-        <button type="button" data-vibe="📚 O'qish"
-          class="vibe-chip rounded-full bg-white/5 px-3 py-2 text-xs font-bold text-gray-200 ring-1 ring-white/10 transition active:scale-95">📚 O'qish</button>
-        <button type="button" data-vibe="⚽ O'yin"
-          class="vibe-chip rounded-full bg-white/5 px-3 py-2 text-xs font-bold text-gray-200 ring-1 ring-white/10 transition active:scale-95">⚽ O'yin</button>
-        <button type="button" data-vibe="🏠 Uyda"
-          class="vibe-chip rounded-full bg-white/5 px-3 py-2 text-xs font-bold text-gray-200 ring-1 ring-white/10 transition active:scale-95">🏠 Uyda</button>
+        <button type="button" data-vibe="☕ Kofe" class="vibe-chip">☕ Kofe</button>
+        <button type="button" data-vibe="🏋️ Zal" class="vibe-chip">🏋️ Zal</button>
+        <button type="button" data-vibe="📚 O'qish" class="vibe-chip">📚 O'qish</button>
+        <button type="button" data-vibe="⚽ O'yin" class="vibe-chip">⚽ O'yin</button>
+        <button type="button" data-vibe="🏠 Uyda" class="vibe-chip">🏠 Uyda</button>
       </div>
       <div class="relative mt-2.5">
         <div id="vibe-emoji-panel"
@@ -1072,216 +2134,187 @@
         <div class="flex items-center gap-2">
           <button id="vibe-emoji-btn" type="button" aria-label="Emoji tanlash" aria-haspopup="true"
             aria-expanded="false" aria-controls="vibe-emoji-panel"
-            class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/5 text-lg leading-none ring-1 ring-white/10 transition hover:bg-white/10 active:scale-95">
+            class="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-[14px] bg-white/[0.06] text-lg leading-none ring-1 ring-white/10 transition hover:bg-white/10 active:scale-95">
             <span id="vibe-emoji-btn-icon">✨</span>
           </button>
           <input id="vibe-text" type="text" maxlength="60" autocomplete="off"
-            placeholder="Yoki o'zingiz yozing…"
-            class="gm-field">
+            placeholder="Yoki o'zingiz yozing…" class="gm-field">
         </div>
       </div>
 
-      <p class="mt-5 text-[11px] font-extrabold uppercase tracking-wide text-gray-400">Qancha vaqtga?</p>
+      <p class="gm-section-title mt-5">Qancha vaqtga?</p>
       <div id="vibe-durations" class="mt-2 flex flex-wrap gap-2">
-        <button type="button" data-minutes="20"
-          class="duration-chip rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold text-gray-200 transition active:scale-95">20 daq</button>
-        <button type="button" data-minutes="60"
-          class="duration-chip is-active rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold text-gray-200 transition active:scale-95">1 soat</button>
-        <button type="button" data-minutes="120"
-          class="duration-chip rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold text-gray-200 transition active:scale-95">2 soat</button>
-        <button type="button" data-minutes="1440"
-          class="duration-chip rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold text-gray-200 transition active:scale-95">24 soat</button>
-        <button type="button" data-minutes="2880" data-pioneer
-          class="hidden duration-chip rounded-full border border-amber-300/40 bg-amber-400/10 px-3 py-2 text-xs font-bold text-amber-200 transition active:scale-95">⚡ 48 soat</button>
+        <button type="button" data-minutes="20" class="duration-chip">20 daq</button>
+        <button type="button" data-minutes="60" class="duration-chip is-active">1 soat</button>
+        <button type="button" data-minutes="120" class="duration-chip">2 soat</button>
+        <button type="button" data-minutes="1440" class="duration-chip">24 soat</button>
+        <button type="button" data-minutes="2880" data-pioneer class="hidden duration-chip !border-amber-300/40 !bg-amber-400/10 !text-amber-200">⚡ 48 soat</button>
       </div>
-      <p id="vibe-pioneer-hint" class="mt-1.5 text-[10px] font-medium leading-snug text-amber-200/70">
+      <p id="vibe-pioneer-hint" class="mt-2 text-[11.5px] font-medium leading-snug text-amber-200/80">
         ⚡ 3 do'st taklif qiling — 48 soatlik Vibe va Pioneer nishoni ochiladi.</p>
 
-      <div class="mt-2.5 rounded-2xl bg-white/5 p-3 ring-1 ring-white/10">
-        <p class="text-[10px] font-bold text-gray-400">Yoki aniq vaqt oralig'i</p>
-        <div class="mt-1.5 grid grid-cols-2 gap-2">
-          <label class="rounded-xl bg-black/20 px-3 py-1.5">
-            <span class="block text-[10px] font-bold text-gray-400">Dan</span>
+      <div class="mt-3 rounded-2xl bg-white/5 p-3.5 ring-1 ring-white/10">
+        <p class="text-[11.5px] font-bold text-gray-300">Yoki aniq vaqt oralig'i</p>
+        <div class="mt-2 grid grid-cols-2 gap-2">
+          <label class="rounded-xl bg-black/25 px-3 py-2">
+            <span class="block text-[11px] font-bold text-gray-400">Dan</span>
             <input id="vibe-range-start" type="time"
-              class="mt-0.5 w-full bg-transparent text-sm font-bold text-white outline-none">
+              class="mt-0.5 w-full bg-transparent text-[15px] font-bold text-white outline-none">
           </label>
-          <label class="rounded-xl bg-black/20 px-3 py-1.5">
-            <span class="block text-[10px] font-bold text-gray-400">Gacha</span>
+          <label class="rounded-xl bg-black/25 px-3 py-2">
+            <span class="block text-[11px] font-bold text-gray-400">Gacha</span>
             <input id="vibe-range-end" type="time"
-              class="mt-0.5 w-full bg-transparent text-sm font-bold text-white outline-none">
+              class="mt-0.5 w-full bg-transparent text-[15px] font-bold text-white outline-none">
           </label>
         </div>
-        <p class="mt-1.5 text-[10px] leading-snug text-gray-500">Masalan: 10:00 — 12:00</p>
+        <p class="mt-2 text-[11.5px] leading-snug text-gray-400">Masalan: 10:00 — 12:00</p>
       </div>
 
-      <p id="vibe-summary"
-        class="mt-3 rounded-xl bg-emerald-500/10 px-3 py-2 text-center text-xs font-semibold text-emerald-200 ring-1 ring-emerald-400/20">
-      </p>
+      <p id="vibe-summary" class="gm-note is-ok"></p>
 
       <div class="mt-3 grid grid-cols-2 gap-2">
-        <button id="vibe-save" type="button"
-          class="rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-400 to-orange-400 px-4 py-3.5 text-base font-extrabold text-gray-950 shadow-lg shadow-amber-500/20 transition active:scale-[0.98] disabled:opacity-60">
-          Saqlash
-        </button>
-        <button id="vibe-clear" type="button"
-          class="rounded-2xl bg-white/10 px-4 py-3.5 text-base font-bold text-gray-200 ring-1 ring-white/10 transition hover:bg-white/15 active:scale-[0.98] disabled:opacity-40">
-          O'chirish
-        </button>
+        <button id="vibe-save" type="button" class="gm-btn gm-btn-amber text-[15px]">Saqlash</button>
+        <button id="vibe-clear" type="button" class="gm-btn gm-btn-soft text-[15px]">O'chirish</button>
       </div>
     </div>
   </div>
 
   <div id="recap-modal"
-    class="fixed inset-0 z-[900] hidden gm-veil items-center justify-center bg-gray-950/75 p-5 backdrop-blur-md" role="dialog"
-    aria-modal="true" aria-labelledby="recap-title">
-    <div
-      class="gm-modal-card gm-modal-accent-indigo gm-fade-in w-full max-w-sm overflow-hidden rounded-[26px]">
-      <div class="relative p-6">
+    class="fixed inset-0 z-[900] hidden gm-veil items-end justify-center bg-gray-950/75 backdrop-blur-md sm:items-center sm:p-5"
+    role="dialog" aria-modal="true" aria-labelledby="recap-title">
+    <div class="gm-modal-card gm-sheet gm-sheet--narrow gm-modal-accent-indigo gm-fade-in">
+      <div class="gm-sheet-grip sm:hidden" aria-hidden="true"></div>
+      <div class="relative">
         <button id="recap-close" type="button" aria-label="Yopish"
-          class="gm-close absolute right-4 top-4">
-          ✕
-        </button>
-        <h2 id="recap-title" class="text-xl font-extrabold leading-tight tracking-tight text-white">📊 Haftalik xulosa
-        </h2>
+          class="gm-close absolute right-0 top-0">✕</button>
+        <h2 id="recap-title" class="gm-modal-title pr-11">📊 Haftalik xulosa</h2>
         <p id="recap-period" class="mt-1 text-xs font-medium text-gray-400">So'nggi 7 kun</p>
 
         <div id="recap-body" class="mt-5 grid grid-cols-2 gap-2.5"></div>
-        <p id="recap-vibe"
-          class="mt-3 rounded-2xl bg-amber-400/10 px-3 py-2.5 text-center text-xs font-semibold text-amber-200 ring-1 ring-amber-300/20">
-        </p>
-        <p class="mt-3 text-center text-[10px] leading-snug text-gray-500">Har kun kirib seriyani oshiring 🔥</p>
+        <p id="recap-vibe" class="gm-note is-warn"></p>
+        <p class="mt-3 text-center text-xs leading-snug text-gray-400">Har kun kirib seriyani oshiring 🔥</p>
       </div>
     </div>
   </div>
 
   <div id="search-modal"
-    class="fixed inset-0 z-[900] hidden gm-veil items-center justify-center bg-gray-950/75 p-5 backdrop-blur-md" role="dialog"
-    aria-modal="true" aria-labelledby="search-title">
-    <div class="gm-modal-card flex max-h-[82vh] w-full max-w-md flex-col rounded-[26px] p-5">
-      <div class="flex items-start justify-between gap-3">
-        <div>
-          <h2 id="search-title" class="text-[17px] font-extrabold leading-tight tracking-tight text-white">🔍 Xaritadagi odamlar</h2>
-          <p class="mt-1 text-[11.5px] leading-relaxed text-gray-400">Ism yoki @username yozing — topilgan
-            odamga o'tib, do'stlashishingiz mumkin.</p>
+    class="fixed inset-0 z-[900] hidden gm-veil items-end justify-center bg-gray-950/75 backdrop-blur-md sm:items-center sm:p-5"
+    role="dialog" aria-modal="true" aria-labelledby="search-title">
+    <div class="gm-modal-card gm-sheet">
+      <div class="gm-sheet-grip sm:hidden" aria-hidden="true"></div>
+      <div class="gm-modal-head">
+        <div class="min-w-0">
+          <h2 id="search-title" class="gm-modal-title">🔍 Xaritadagi odamlar</h2>
+          <p class="gm-modal-desc">Ism yoki @username yozing — topilgan odamga o'tib, do'stlashishingiz mumkin.</p>
         </div>
-        <button id="search-close" type="button" aria-label="Yopish"
-          class="gm-close">
-          ✕
-        </button>
+        <button id="search-close" type="button" aria-label="Yopish" class="gm-close">✕</button>
       </div>
 
       <input id="search-input" type="search" placeholder="Ism yoki @username…" autocomplete="off"
-        class="mt-4 gm-field">
+        class="gm-field mt-4">
 
-      <p id="search-status" class="mt-4 text-center text-sm font-medium text-gray-400"></p>
-      <ul id="search-results" class="no-scrollbar mt-3 -mx-1 flex-1 space-y-2 overflow-y-auto px-1 pb-1"></ul>
+      <p id="search-status" class="mt-4 text-center text-sm font-medium text-gray-300"></p>
+      <ul id="search-results" class="no-scrollbar mt-3 -mx-1 min-h-0 flex-1 space-y-2 overflow-y-auto px-1 pb-1"></ul>
     </div>
   </div>
 
   <div id="friends-modal"
-    class="fixed inset-0 z-[900] hidden gm-veil items-center justify-center bg-gray-950/75 p-5 backdrop-blur-md" role="dialog"
-    aria-modal="true" aria-labelledby="friends-title">
-    <div class="gm-modal-card flex max-h-[82vh] w-full max-w-md flex-col rounded-[26px] p-5">
-      <div class="flex items-start justify-between gap-3">
-        <div>
-          <h2 id="friends-title" class="text-[17px] font-extrabold leading-tight tracking-tight text-white">👥 Do'stlar</h2>
-          <p id="friends-count" class="mt-1 text-[11.5px] text-gray-400">Do'stlar yuklanmoqda…</p>
+    class="fixed inset-0 z-[900] hidden gm-veil items-end justify-center bg-gray-950/75 backdrop-blur-md sm:items-center sm:p-5"
+    role="dialog" aria-modal="true" aria-labelledby="friends-title">
+    <div class="gm-modal-card gm-sheet">
+      <div class="gm-sheet-grip sm:hidden" aria-hidden="true"></div>
+      <div class="gm-modal-head">
+        <div class="min-w-0">
+          <h2 id="friends-title" class="gm-modal-title">👥 Do'stlar</h2>
+          <p id="friends-count" class="mt-1 text-xs text-gray-400">Do'stlar yuklanmoqda…</p>
         </div>
-        <button id="friends-close" type="button" aria-label="Yopish"
-          class="gm-close">
-          ✕
-        </button>
+        <button id="friends-close" type="button" aria-label="Yopish" class="gm-close">✕</button>
       </div>
 
       <div id="referral-card"
         class="mt-4 rounded-2xl bg-gradient-to-br from-fuchsia-500/15 via-indigo-500/10 to-sky-500/15 p-3.5 ring-1 ring-white/10">
         <div class="flex items-center justify-between gap-2">
-          <p class="text-[11px] font-extrabold uppercase tracking-wide text-fuchsia-200">🎁 Do'stlarni taklif qilish</p>
+          <p class="text-[11.5px] font-extrabold uppercase tracking-wide text-fuchsia-200">🎁 Do'stlarni taklif qilish</p>
           <span id="referral-status"
-            class="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-gray-200">0 / 3</span>
+            class="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-gray-200">0 / 3</span>
         </div>
-        <p id="referral-count-text" class="mt-1.5 text-sm font-bold leading-snug text-white">0 / 3 do'st
+        <p id="referral-count-text" class="mt-2 text-[13.5px] font-bold leading-snug text-white">0 / 3 do'st
           — ⚡ Pioneer va 48 soatlik Vibe uchun</p>
-        <div class="mt-2 h-2 overflow-hidden rounded-full bg-black/30">
+        <div class="mt-2.5 h-2 overflow-hidden rounded-full bg-black/35">
           <div id="referral-progress"
             class="h-full w-0 rounded-full bg-gradient-to-r from-fuchsia-400 to-sky-400 transition-all duration-500">
           </div>
         </div>
-        <p id="referral-hint" class="mt-1.5 text-[11px] leading-snug text-gray-400">Havolangizni
+        <p id="referral-hint" class="mt-2 text-xs leading-snug text-gray-300">Havolangizni
           ulashing — do'stingiz kirishi bilan avtomatik do'st bo'lasiz.</p>
-        <div class="mt-2.5 grid grid-cols-2 gap-2">
-          <button id="referral-share" type="button"
-            class="rounded-xl bg-gradient-to-r from-fuchsia-500 to-sky-500 px-2.5 py-2.5 text-[11px] font-extrabold text-white shadow-lg shadow-sky-500/20 transition active:scale-[0.98]">
+        <div class="mt-3 grid grid-cols-2 gap-2">
+          <button id="referral-share" type="button" class="gm-btn gm-btn-sm !min-h-[42px] bg-gradient-to-r from-fuchsia-500 to-sky-500 !text-white shadow-lg shadow-sky-500/20">
             📤 Telegramda ulashish
           </button>
-          <button id="referral-copy" type="button"
-            class="rounded-xl bg-white/10 px-2.5 py-2.5 text-[11px] font-bold text-white ring-1 ring-white/15 transition hover:bg-white/15 active:scale-[0.98]">
+          <button id="referral-copy" type="button" class="gm-btn gm-btn-soft gm-btn-sm !min-h-[42px]">
             📋 Havolani nusxalash
           </button>
         </div>
       </div>
 
-      <div id="requests-section" class="mt-4 hidden rounded-2xl bg-indigo-500/10 p-3 ring-1 ring-indigo-400/25">
+      <div id="requests-section" class="mt-4 hidden rounded-2xl bg-indigo-500/10 p-3.5 ring-1 ring-indigo-400/25">
         <div class="flex items-center justify-between gap-2">
-          <p class="text-[11px] font-extrabold uppercase tracking-wide text-indigo-200">🔔 Kelgan so'rovlar</p>
+          <p class="text-[11.5px] font-extrabold uppercase tracking-wide text-indigo-200">🔔 Kelgan so'rovlar</p>
           <span id="requests-count"
-            class="rounded-full bg-indigo-500/25 px-2 py-0.5 text-[11px] font-bold text-indigo-100">0</span>
+            class="gm-badge-count bg-indigo-500/25 text-indigo-100">0</span>
         </div>
-        <p class="mt-1 text-[11px] leading-snug text-indigo-200/70">Qabul qilsangiz, xaritada ko'rasiz.</p>
-        <ul id="requests-list" class="no-scrollbar mt-2 max-h-44 space-y-2 overflow-y-auto"></ul>
+        <p class="mt-1 text-xs leading-snug text-indigo-200/80">Qabul qilsangiz, xaritada ko'rasiz.</p>
+        <ul id="requests-list" class="no-scrollbar mt-2.5 max-h-44 space-y-2 overflow-y-auto"></ul>
       </div>
 
       <input id="friends-search" type="search" placeholder="Ism yoki @username…" autocomplete="off"
-        class="mt-4 gm-field">
+        class="gm-field mt-4 shrink-0">
 
       <p id="friends-empty" class="mt-4 text-center text-sm font-medium text-gray-400">Do'stlar yuklanmoqda…</p>
-      <ul id="friends-list" class="no-scrollbar mt-3 -mx-1 flex-1 space-y-2 overflow-y-auto px-1 pb-1"></ul>
+      <ul id="friends-list" class="no-scrollbar mt-3 -mx-1 min-h-0 flex-1 space-y-2 overflow-y-auto px-1 pb-1"></ul>
     </div>
   </div>
 
   <div id="empty-card"
-    class="gm-modal-card z-[450] hidden rounded-[26px] p-5 text-center"
+    class="gm-modal-card z-[450] hidden text-center"
     role="dialog" aria-labelledby="empty-title">
     <div id="empty-emoji" class="text-4xl leading-none">🌍</div>
     <h2 id="empty-title" class="mt-3 text-base font-extrabold text-white"></h2>
     <p id="empty-text" class="mt-2 text-sm leading-relaxed text-gray-300"></p>
     <ul id="empty-steps" class="mt-4 space-y-2 text-left"></ul>
     <div class="mt-4 flex gap-2">
-      <button id="empty-friends" type="button"
-        class="flex-1 rounded-2xl bg-gradient-to-r from-indigo-500 to-sky-500 px-3 py-2.5 text-sm font-extrabold text-white shadow-lg shadow-indigo-500/20 transition active:scale-[0.98]">
+      <button id="empty-friends" type="button" class="gm-btn gm-btn-accent flex-1 text-[13.5px]">
         👥 Do'stlar
       </button>
-      <button id="empty-settings" type="button"
-        class="flex-1 rounded-2xl bg-white/10 px-3 py-2.5 text-sm font-bold text-gray-200 ring-1 ring-white/15 transition hover:bg-white/15 active:scale-[0.98]">
+      <button id="empty-settings" type="button" class="gm-btn gm-btn-soft flex-1 text-[13.5px]">
         ⚙️ Maxfiylik
       </button>
     </div>
     <button id="empty-close" type="button"
-      class="mt-2 w-full rounded-xl px-3 py-2 text-xs font-semibold text-gray-500 transition hover:text-gray-300 active:scale-[0.99]">
+      class="mt-2 w-full rounded-xl px-3 py-2.5 text-xs font-semibold text-gray-400 transition hover:text-gray-200 active:scale-[0.99]">
       Xaritani ko'rish
     </button>
   </div>
 
   <div id="onboarding"
-    class="fixed inset-0 z-[1050] hidden overflow-y-auto bg-gray-950/95 px-5 backdrop-blur-md"
+    class="fixed inset-0 z-[1050] hidden overflow-y-auto px-5 backdrop-blur-md"
     role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
     <div
       class="mx-auto flex min-h-full w-full max-w-sm flex-col justify-center py-[calc(env(safe-area-inset-top)+1.5rem)] pb-6">
       <div class="flex items-center justify-between gap-3">
-        <span class="rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold text-gray-300">GeniMap'ga xush
+        <span class="rounded-full bg-white/10 px-3 py-1 text-[11.5px] font-bold text-gray-200">GeniMap'ga xush
           kelibsiz</span>
         <button id="onboarding-skip" type="button"
-          class="text-xs font-semibold text-gray-400 transition hover:text-gray-200 active:scale-95">
+          class="px-2 py-2 text-xs font-semibold text-gray-300 transition hover:text-white active:scale-95">
           O'tkazib yuborish
         </button>
       </div>
-      <div id="onboarding-emoji" class="mt-8 text-6xl leading-none">🗺</div>
-      <h2 id="onboarding-title" class="mt-5 text-2xl font-extrabold leading-tight text-white"></h2>
+      <div id="onboarding-emoji" class="mt-8 text-6xl leading-none" aria-hidden="true">🗺</div>
+      <h2 id="onboarding-title" class="mt-5 text-[26px] font-extrabold leading-tight text-white"></h2>
       <p id="onboarding-text" class="mt-3 text-sm leading-relaxed text-gray-300"></p>
       <ul id="onboarding-points" class="mt-5 space-y-2.5 rounded-2xl bg-white/5 p-4 ring-1 ring-white/10"></ul>
       <div id="onboarding-dots" class="mt-6 flex items-center justify-center gap-1.5"></div>
-      <button id="onboarding-next" type="button"
-        class="mt-5 w-full rounded-2xl bg-gradient-to-r from-indigo-500 to-sky-500 px-4 py-3.5 text-base font-extrabold text-white shadow-lg shadow-indigo-500/25 transition active:scale-[0.98]">
+      <button id="onboarding-next" type="button" class="gm-btn gm-btn-accent mt-5 w-full text-[15px]">
         Keyingi
       </button>
     </div>
@@ -1291,21 +2324,17 @@
   <div id="privacy-gate"
     class="privacy-gate fixed inset-0 z-[1200] hidden items-center justify-center px-4 py-[calc(env(safe-area-inset-top)+1rem)] backdrop-blur-xl transition-opacity duration-200 opacity-0"
     role="dialog" aria-modal="true" aria-labelledby="privacy-title" aria-describedby="privacy-intro">
-    <div
-      class="privacy-card gm-modal-card gm-fade-in no-scrollbar max-h-[88vh] w-full max-w-md overflow-y-auto rounded-[26px] p-5">
+    <div class="privacy-card gm-modal-card gm-fade-in no-scrollbar max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-[26px] p-5">
       <div class="flex items-start justify-between gap-3">
         <div class="flex items-center gap-3">
           <span
-            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400/30 to-indigo-500/30 text-xl ring-1 ring-white/15">🔒</span>
+            class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400/30 to-indigo-500/30 text-xl ring-1 ring-white/15">🔒</span>
           <div>
             <p class="text-[10px] font-extrabold uppercase tracking-[0.18em] text-sky-300/80">GeniMap</p>
             <h2 id="privacy-title" class="text-lg font-extrabold leading-tight text-white">Maxfiylik siyosati</h2>
           </div>
         </div>
-        <button id="privacy-close" type="button" aria-label="Yopish"
-          class="gm-close hidden">
-          ✕
-        </button>
+        <button id="privacy-close" type="button" aria-label="Yopish" class="gm-close hidden">✕</button>
       </div>
 
       <p id="privacy-intro" class="mt-4 text-sm leading-relaxed text-gray-300">
@@ -1316,34 +2345,34 @@
       <ul class="mt-4 space-y-2.5">
         <li class="rounded-2xl bg-white/[0.04] p-3.5 ring-1 ring-white/10">
           <p class="text-xs font-extrabold text-sky-200">1 · Nima olinadi</p>
-          <p class="mt-1 text-[13px] leading-snug text-gray-300">
+          <p class="mt-1 text-[13px] leading-relaxed text-gray-300">
             Telegram profil ma'lumotlari (ism, username, avatar) va siz ruxsat berganingizdagina
             joylashuv koordinatalari.
           </p>
         </li>
         <li class="rounded-2xl bg-white/[0.04] p-3.5 ring-1 ring-white/10">
           <p class="text-xs font-extrabold text-sky-200">2 · Nima uchun</p>
-          <p class="mt-1 text-[13px] leading-snug text-gray-300">
+          <p class="mt-1 text-[13px] leading-relaxed text-gray-300">
             Xaritada do'stlaringiz bilan ko'rinish, vaqtinchalik kayfiyat (Vibe) ulashish va
             yaqinlikni aniqlash uchun.
           </p>
         </li>
         <li class="rounded-2xl bg-white/[0.04] p-3.5 ring-1 ring-white/10">
           <p class="text-xs font-extrabold text-sky-200">3 · Kim ko'radi</p>
-          <p class="mt-1 text-[13px] leading-snug text-gray-300">
+          <p class="mt-1 text-[13px] leading-relaxed text-gray-300">
             Joylashuvingiz va kayfiyatingiz faqat siz tanlagan maxfiylik rejimiga ko'ra ko'rinadi;
             begonalarga aniq masofa ko'rsatilmaydi.
           </p>
         </li>
         <li class="rounded-2xl bg-white/[0.04] p-3.5 ring-1 ring-white/10">
           <p class="text-xs font-extrabold text-sky-200">4 · Vaqtinchalik ma'lumotlar</p>
-          <p class="mt-1 text-[13px] leading-snug text-gray-300">
-            Kayfiyat (Vibe) belgilangan muddat tugashi bilan avtomatik o'chiriladi.
+          <p class="mt-1 text-[13px] leading-relaxed text-gray-300">
+            Kayfiyat (Vibe) belgilangan muddat tugashi bilan avtomatik o'chadi.
           </p>
         </li>
         <li class="rounded-2xl bg-white/[0.04] p-3.5 ring-1 ring-white/10">
           <p class="text-xs font-extrabold text-sky-200">5 · Ma'lumotlarni o'chirish</p>
-          <p class="mt-1 text-[13px] leading-snug text-gray-300">
+          <p class="mt-1 text-[13px] leading-relaxed text-gray-300">
             Istalgan vaqtda xaritada ko'rinishni o'chirishingiz mumkin. Akkaunt va barcha
             ma'lumotlaringizni bazadan to'liq o'chirish uchun quyidagi manzilga Telegram username
             yoki ID'ingizni yozib yuboring — so'rovingiz asosida ma'lumotlaringiz o'chirib tashlanadi.
@@ -1355,23 +2384,18 @@
         <p class="text-xs font-extrabold text-indigo-200">✉️ O'chirish so'rovi uchun email</p>
         <div class="mt-2.5 flex items-center gap-2">
           <span id="privacy-email"
-            class="min-w-0 flex-1 select-all truncate rounded-xl bg-black/35 px-3 py-2 text-[12px] font-semibold text-gray-100 ring-1 ring-white/10">abdullohmirasqarov7@gmail.com</span>
-          <button id="privacy-copy" type="button"
-            class="shrink-0 rounded-xl bg-white/10 px-3 py-2 text-[12px] font-bold text-white ring-1 ring-white/15 transition hover:bg-white/15 active:scale-95">
-            Nusxalash
-          </button>
+            class="min-w-0 flex-1 select-all truncate rounded-xl bg-black/35 px-3 py-2.5 text-[12px] font-semibold text-gray-100 ring-1 ring-white/10">abdullohmirasqarov7@gmail.com</span>
+          <button id="privacy-copy" type="button" class="gm-btn gm-btn-soft gm-btn-sm shrink-0">Nusxalash</button>
         </div>
       </div>
 
-      <button id="privacy-accept" type="button"
-        class="mt-5 w-full rounded-2xl bg-gradient-to-r from-emerald-400 to-sky-400 px-4 py-3.5 text-base font-extrabold text-gray-950 shadow-lg shadow-sky-500/25 transition active:scale-[0.98]">
+      <button id="privacy-accept" type="button" class="gm-btn gm-btn-primary mt-5 w-full text-[15px]">
         Roziman va davom etish
       </button>
-      <p id="privacy-consent-note" class="mt-3 text-center text-[10px] leading-snug text-gray-400">
+      <p id="privacy-consent-note" class="mt-3 text-center text-[11px] leading-snug text-gray-400">
         «Davom etish» tugmasini bosish bilan siz yuqoridagi shartlarga rozilik bildirasiz.
       </p>
-      <button id="privacy-done" type="button"
-        class="mt-4 hidden w-full rounded-2xl bg-white/10 px-4 py-3 text-sm font-bold text-white ring-1 ring-white/15 transition hover:bg-white/15 active:scale-[0.99]">
+      <button id="privacy-done" type="button" class="gm-btn gm-btn-soft mt-4 hidden w-full">
         Yopish
       </button>
     </div>
@@ -1381,51 +2405,58 @@
     class="fixed inset-0 z-[1100] hidden gm-veil flex-col bg-gray-950/95 backdrop-blur-md" role="dialog" aria-modal="true"
     aria-labelledby="ad-title">
     <div class="mx-auto flex h-full w-full max-w-md flex-col">
-      <div class="flex items-center gap-2 px-4 pt-[calc(env(safe-area-inset-top)+0.9rem)]">
+      <div class="flex items-center gap-3 px-4 pt-[calc(env(safe-area-inset-top)+0.9rem)]">
         <div class="h-1 flex-1 overflow-hidden rounded-full bg-white/20">
-          <div id="ad-progress" class="h-full w-0 rounded-full bg-gradient-to-r from-amber-300 to-sky-400"></div>
+          <div id="ad-progress" class="h-full w-0 rounded-full"></div>
         </div>
-        <button id="ad-close" type="button" aria-label="Yopish"
-          class="gm-close">
-          ✕
-        </button>
+        <button id="ad-close" type="button" aria-label="Yopish" class="gm-close">✕</button>
       </div>
       <div class="no-scrollbar mt-3 flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]">
         <div class="overflow-hidden rounded-[22px] bg-gray-900/80 ring-1 ring-white/10">
-          <img id="ad-image" src="" alt=""
-            class="max-h-[52vh] w-full object-cover">
+          <img id="ad-image" src="" alt="">
         </div>
         <p class="mt-4 text-[11px] font-extrabold uppercase tracking-[0.2em] text-amber-300">Homiylik</p>
         <h2 id="ad-title" class="mt-1 text-2xl font-extrabold leading-tight text-white"></h2>
         <p id="ad-description" class="mt-2 text-sm leading-relaxed text-gray-300"></p>
-        <a id="ad-cta" href="#" target="_blank" rel="noopener"
-          class="mt-5 w-full rounded-2xl bg-gradient-to-r from-amber-300 to-sky-400 px-4 py-3.5 text-center text-base font-extrabold text-gray-950 shadow-lg shadow-sky-500/20 transition active:scale-[0.98]">
+        <a id="ad-cta" href="#" target="_blank" rel="noopener" class="gm-btn gm-btn-amber mt-5 w-full text-[15px]">
           Batafsil →
         </a>
-        <p class="mt-3 text-center text-[10px] text-gray-500">Reklama · GeniMap</p>
+        <p class="mt-3 text-center text-[11px] text-gray-400">Reklama · GeniMap</p>
       </div>
     </div>
   </div>
 
-  <div id="toasts"
-    class="pointer-events-none fixed left-1/2 top-[calc(env(safe-area-inset-top)+12.1rem)] z-[950] flex w-[min(92vw,26rem)] -translate-x-1/2 flex-col gap-2">
+  <div id="tour-layer" hidden>
+    <div id="tour-blocker" aria-hidden="true"></div>
+    <div id="tour-spot" aria-hidden="true"></div>
+    <section id="tour-tip" role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-text">
+      <div class="gm-tour-top">
+        <span id="tour-count" class="gm-tour-count">1 / 4</span>
+        <button id="tour-skip" type="button" class="gm-tour-skip">O'tkazib yuborish</button>
+      </div>
+      <h2 id="tour-title" class="gm-tour-title"></h2>
+      <p id="tour-text" class="gm-tour-text"></p>
+      <div class="gm-tour-actions">
+        <div id="tour-dots" class="gm-tour-dots" aria-hidden="true"></div>
+        <button id="tour-next" type="button" class="gm-btn gm-btn-primary gm-btn-sm">Keyingisi</button>
+      </div>
+    </section>
   </div>
+
+  <div id="toasts" aria-live="polite"></div>
 
   <div id="boot-overlay"
     class="fixed inset-0 z-[1000] flex flex-col items-center justify-center gap-4 bg-gray-950 transition-opacity duration-300">
-    <div class="animate-bounce text-5xl leading-none">📍</div>
-    <p class="text-sm font-semibold tracking-wide text-gray-300">GeniMap yuklanmoqda…</p>
-    <div class="h-1 w-40 overflow-hidden rounded-full bg-white/10">
-      <div class="h-full w-1/2 rounded-full bg-emerald-400" style="animation: gmPulse 1.2s ease-in-out infinite;"></div>
-    </div>
+    <div class="text-5xl leading-none" aria-hidden="true">📍</div>
+    <p class="text-sm font-semibold tracking-wide text-gray-200">GeniMap yuklanmoqda…</p>
+    <div id="boot-bar" aria-hidden="true"><span></span></div>
   </div>
 
   <div id="fatal-overlay"
     class="fixed inset-0 z-[1001] hidden flex-col items-center justify-center gap-4 bg-gray-950 p-8 text-center">
-    <div class="text-5xl leading-none">🔒</div>
+    <div class="text-5xl leading-none" aria-hidden="true">🔒</div>
     <p id="fatal-message" class="max-w-sm text-sm leading-relaxed text-gray-300"></p>
-    <button type="button" onclick="window.location.reload()"
-      class="rounded-xl bg-white/10 px-5 py-2.5 text-sm font-semibold text-white ring-1 ring-white/15 transition hover:bg-white/15">
+    <button type="button" onclick="window.location.reload()" class="gm-btn gm-btn-soft">
       Qayta urinish
     </button>
   </div>
@@ -1618,6 +2649,17 @@
         onboardingDots: document.getElementById("onboarding-dots"),
         onboardingSkip: document.getElementById("onboarding-skip"),
         onboardingNext: document.getElementById("onboarding-next"),
+        tourLayer: document.getElementById("tour-layer"),
+        tourBlocker: document.getElementById("tour-blocker"),
+        tourSpot: document.getElementById("tour-spot"),
+        tourTip: document.getElementById("tour-tip"),
+        tourCount: document.getElementById("tour-count"),
+        tourTitle: document.getElementById("tour-title"),
+        tourText: document.getElementById("tour-text"),
+        tourDots: document.getElementById("tour-dots"),
+        tourSkip: document.getElementById("tour-skip"),
+        tourNext: document.getElementById("tour-next"),
+        tourStartButton: document.getElementById("tour-start-btn"),
         toasts: document.getElementById("toasts"),
         bootOverlay: document.getElementById("boot-overlay"),
         fatalOverlay: document.getElementById("fatal-overlay"),
@@ -1790,19 +2832,12 @@
 
       function toast(message, type) {
         var node = document.createElement("div");
-        node.className = "pointer-events-auto translate-y-2 rounded-2xl px-4 py-3 text-sm font-semibold opacity-0 shadow-2xl ring-1 backdrop-blur-md transition-all duration-300 " +
-          (type === "error"
-            ? "bg-red-500/95 text-white ring-red-300/40"
-            : "bg-gray-900/95 text-gray-100 ring-white/15");
+        node.className = "gm-toast" + (type === "error" ? " is-error" : "");
         node.textContent = message;
         el.toasts.appendChild(node);
 
-        requestAnimationFrame(function () {
-          node.classList.remove("opacity-0", "translate-y-2");
-        });
-
         window.setTimeout(function () {
-          node.classList.add("opacity-0", "translate-y-2");
+          node.classList.add("is-leaving");
           window.setTimeout(function () {
             node.remove();
           }, 320);
@@ -3248,29 +4283,27 @@
 
         var strips = state.circles.map(function (circle) {
           var active = circle.id === state.activeCircleId;
-          var classes = active
-            ? "bg-emerald-400 text-gray-950 ring-emerald-300/70 shadow-[0_10px_24px_-14px_rgba(16,185,129,0.95)]"
-            : "bg-gray-950/70 text-gray-300 ring-white/10 backdrop-blur-xl";
+          var classes = active ? " is-active" : "";
           var offDot = circle.is_public_mode && !circle.is_sharing_enabled
-            ? '<span class="h-1.5 w-1.5 rounded-full bg-amber-400"></span>'
+            ? '<span class="gm-mode-off"></span>'
             : "";
           return '<button type="button" data-circle-select="' + circle.id + '" aria-pressed="' +
             (active ? "true" : "false") +
-            '" class="flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-extrabold ring-1 transition active:scale-95 ' +
-            classes + '"><span class="text-[12px] leading-none">' + escapeHtml(circle.emoji || "👥") +
-            '</span><span class="leading-none">' + escapeHtml(circle.name) + "</span>" + offDot +
+            '" class="gm-mode-chip' + classes + '"><span class="gm-mode-emoji">' +
+            escapeHtml(circle.emoji || "👥") +
+            "</span><span>" + escapeHtml(circle.name) + "</span>" + offDot +
             "</button>";
         }).join("");
 
         var pendingDot = state.circlePending.length
-          ? '<span class="absolute -right-0.5 -top-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-400 text-[9px] font-extrabold leading-none text-gray-950 ring-2 ring-gray-950">' +
+          ? '<span class="gm-mode-pending">' +
             (state.circlePending.length > 9 ? "9+" : state.circlePending.length) + "</span>"
           : "";
-        var plusButton = '<button type="button" id="circles-open-btn" aria-label="Doiralarni boshqarish" class="relative flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-gray-950/70 text-[15px] font-bold leading-none text-gray-200 ring-1 ring-white/10 backdrop-blur-xl transition active:scale-95">＋' +
+        var plusButton = '<button type="button" id="circles-open-btn" aria-label="Doiralarni boshqarish" class="gm-mode-add">＋' +
           pendingDot + "</button>";
 
         if (!strips) {
-          strips = '<span class="whitespace-nowrap rounded-full bg-gray-950/60 px-3 py-1.5 text-[11px] font-bold text-gray-400 ring-1 ring-white/10 backdrop-blur-xl">Doiralar yuklanmoqda…</span>';
+          strips = '<span class="gm-mode-empty">Doiralar yuklanmoqda…</span>';
         }
         el.modeList.innerHTML = strips + plusButton;
       }
@@ -3427,8 +4460,8 @@
         el.circleSharingBtn.textContent = sharing ? "Ulashish yoniq" : "Ulashish o'chiq";
         el.circleSharingBtn.setAttribute("aria-pressed", sharing ? "true" : "false");
         el.circleSharingBtn.className = sharing
-          ? "shrink-0 rounded-full bg-emerald-400/15 px-3 py-1.5 text-[11px] font-extrabold text-emerald-300 ring-1 ring-emerald-400/40 transition active:scale-95 disabled:opacity-60"
-          : "shrink-0 rounded-full bg-rose-500/10 px-3 py-1.5 text-[11px] font-extrabold text-rose-300 ring-1 ring-rose-400/30 transition active:scale-95 disabled:opacity-60";
+          ? "gm-btn gm-btn-sm shrink-0 rounded-full bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/40"
+          : "gm-btn gm-btn-sm shrink-0 rounded-full bg-rose-500/10 text-rose-300 ring-1 ring-rose-400/30";
 
         if (circle.is_public_mode) {
           el.circleSharingHint.textContent = sharing
@@ -4498,8 +5531,8 @@
         if (el.referralStatus) {
           el.referralStatus.textContent = pioneer ? "⚡ Pioneer" : count + " / " + target;
           el.referralStatus.className = pioneer
-            ? "rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-extrabold text-amber-200 ring-1 ring-amber-300/30"
-            : "rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-gray-200";
+            ? "gm-badge-count bg-amber-400/20 text-amber-200 ring-1 ring-amber-300/30"
+            : "gm-badge-count bg-white/10 text-gray-200";
         }
         if (el.referralCountText) {
           el.referralCountText.textContent = pioneer
@@ -4750,7 +5783,8 @@
       }
 
       function renderEmptyState() {
-        if (!state.usersLoaded || state.emptyDismissed || state.visibleOthers > 0) {
+        if (!state.usersLoaded || state.emptyDismissed || state.visibleOthers > 0 ||
+          (tour && tour.active)) {
           hideEmptyCard();
           return;
         }
@@ -5347,11 +6381,11 @@
         }
         if (result.error) {
           el.vibeSummary.textContent = result.error;
-          el.vibeSummary.className = "mt-3 rounded-xl bg-amber-500/10 px-3 py-2 text-center text-xs font-semibold text-amber-200 ring-1 ring-amber-300/20";
+          el.vibeSummary.className = "gm-note is-warn";
           return;
         }
         el.vibeSummary.textContent = formatClock(result.date) + " gacha ko'rinadi";
-        el.vibeSummary.className = "mt-3 rounded-xl bg-emerald-500/10 px-3 py-2 text-center text-xs font-semibold text-emerald-200 ring-1 ring-emerald-400/20";
+        el.vibeSummary.className = "gm-note is-ok";
       }
 
       function setVibeMode(mode) {
@@ -5504,7 +6538,7 @@
       function recapStoryCardHtml() {
         return '<button type="button" data-story="recap" class="story-card flex w-[72px] shrink-0 flex-col items-center gap-1.5">' +
           '<span class="story-ring seen h-[60px] w-[60px] rounded-full bg-gradient-to-br from-indigo-500 to-sky-500 text-2xl">📊</span>' +
-          '<span class="w-[72px] truncate text-center text-[10px] font-semibold text-gray-300">Haftalik</span>' +
+          '<span class="gm-story-label">Haftalik</span>' +
           '</button>';
       }
 
@@ -5515,7 +6549,7 @@
           : '<span class="flex h-full w-full items-center justify-center rounded-full bg-gray-800 text-xl ring-2 ring-gray-950">📣</span>';
         return '<button type="button" data-ad-id="' + escapeHtml(ad.id) + '" class="story-card flex w-[72px] shrink-0 flex-col items-center gap-1.5">' +
           '<span class="story-ring ' + (ad.is_seen ? "seen" : "") + ' h-[60px] w-[60px] rounded-full">' + inner + '</span>' +
-          '<span class="w-[72px] truncate text-center text-[10px] font-semibold text-gray-300">' + escapeHtml(ad.title) + '</span>' +
+          '<span class="gm-story-label">' + escapeHtml(ad.title) + '</span>' +
           '</button>';
       }
 
@@ -5560,7 +6594,7 @@
         if (!unseen) {
           return;
         }
-        if (!el.onboarding.classList.contains("hidden")) {
+        if (!el.onboarding.classList.contains("hidden") || tour.active) {
           return;
         }
         state.adAutoOpened = true;
@@ -5692,6 +6726,279 @@
 
       function closeRecapModal() {
         dismissModal(el.recapModal);
+      }
+
+      /* ---- Spotlight / Coach-Mark onboarding (guided tour) ---- */
+      var TOUR_KEY = "genimap_tour_v1";
+      var TOUR_STEPS = [
+        {
+          selectors: ["#mode-strip", "#mode-list"],
+          title: "Doiralar shu yerda",
+          text: "Oila, Do'stlar, shaxsiy doiralar va ixtiyoriy Ommaviy rejim orasida o'ting."
+        },
+        {
+          selectors: ["#circles-open-btn"],
+          title: "Yaqinlarni taklif qiling",
+          text: "Yaqinlarni @username yoki havola bilan taklif qiling; ikki tomonlama tasdiqdan keyin xaritada ko'rinasiz."
+        },
+        {
+          selectors: ["#circle-sharing-btn", "#settings-btn"],
+          title: "Ulashishni o'zingiz boshqaring",
+          text: "Ommaviy rejim sukut bo'yicha o'chiq; ulashishni xohlagan payt yoqasiz yoki o'chirasiz."
+        },
+        {
+          selectors: ["#locate-btn"],
+          title: "Joylashuvni yangilash",
+          text: "Kerak bo'lganda joylashuvingizni bir marta yangilang — fonni tinimsiz band qilmaydi."
+        }
+      ];
+      var tour = { active: false, index: 0, target: null, raf: 0, lastFocus: null };
+
+      function tourSeen() {
+        try {
+          return window.localStorage.getItem(TOUR_KEY) === "1";
+        } catch (error) {
+          return false;
+        }
+      }
+
+      function markTourSeen() {
+        try {
+          window.localStorage.setItem(TOUR_KEY, "1");
+        } catch (error) {
+          /* localStorage yopiq bo'lsa tur keyingi ochilishda yana chiqadi */
+        }
+      }
+
+      function tourTargetRect(step) {
+        if (!step) {
+          return null;
+        }
+        for (var i = 0; i < step.selectors.length; i += 1) {
+          var node = document.querySelector(step.selectors[i]);
+          if (!node || !node.getBoundingClientRect || node.hidden) {
+            continue;
+          }
+          var style = window.getComputedStyle(node);
+          if (!style || style.display === "none" || style.visibility === "hidden" ||
+            Number(style.opacity) === 0) {
+            continue;
+          }
+          var rect = node.getBoundingClientRect();
+          if (rect.width < 2 || rect.height < 2) {
+            continue;
+          }
+          if (rect.bottom <= 0 || rect.right <= 0 ||
+            rect.top >= window.innerHeight || rect.left >= window.innerWidth) {
+            continue;
+          }
+          return { node: node, rect: rect };
+        }
+        return null;
+      }
+
+      function showTourStep(index, direction) {
+        if (!tour.active) {
+          return;
+        }
+        var stepIndex = index;
+        var dir = direction < 0 ? -1 : 1;
+        var found = null;
+        while (stepIndex >= 0 && stepIndex < TOUR_STEPS.length) {
+          found = tourTargetRect(TOUR_STEPS[stepIndex]);
+          if (found) {
+            break;
+          }
+          stepIndex += dir;
+        }
+        if (!found) {
+          closeTour(true);
+          return;
+        }
+        tour.index = stepIndex;
+        tour.target = found.node;
+        renderTourStep();
+        positionTour(found.rect);
+      }
+
+      function renderTourStep() {
+        var step = TOUR_STEPS[tour.index];
+        el.tourCount.textContent = (tour.index + 1) + " / " + TOUR_STEPS.length;
+        el.tourTitle.textContent = step.title;
+        el.tourText.textContent = step.text;
+        el.tourDots.innerHTML = TOUR_STEPS.map(function (item, index) {
+          return '<span class="gm-tour-dot' + (index === tour.index ? " is-active" : "") + '"></span>';
+        }).join("");
+        el.tourNext.textContent = tour.index === TOUR_STEPS.length - 1 ? "Tayyor" : "Keyingisi";
+      }
+
+      function positionTour(rect) {
+        if (!tour.active || !el.tourSpot || !el.tourTip) {
+          return;
+        }
+        var pad = 6;
+        var vw = window.innerWidth;
+        var vh = window.innerHeight;
+        var spotLeft = Math.max(8, rect.left - pad);
+        var spotTop = Math.max(8, rect.top - pad);
+        var spotWidth = Math.min(vw - 16, rect.width + pad * 2);
+        var spotHeight = Math.min(vh - 16, rect.height + pad * 2);
+        el.tourSpot.style.left = Math.round(spotLeft) + "px";
+        el.tourSpot.style.top = Math.round(spotTop) + "px";
+        el.tourSpot.style.width = Math.round(spotWidth) + "px";
+        el.tourSpot.style.height = Math.round(spotHeight) + "px";
+
+        var tip = el.tourTip;
+        var tipWidth = tip.offsetWidth || Math.min(340, vw - 24);
+        var tipHeight = tip.offsetHeight || 190;
+        var gap = 14;
+        var left = rect.left + rect.width / 2 - tipWidth / 2;
+        left = Math.max(12, Math.min(vw - tipWidth - 12, left));
+        var top;
+        if (rect.bottom + gap + tipHeight <= vh - 12) {
+          top = rect.bottom + gap;
+        } else if (rect.top - gap - tipHeight >= 12) {
+          top = rect.top - gap - tipHeight;
+        } else {
+          top = vh - tipHeight - 12;
+          if (top < 12) {
+            top = 12;
+          }
+        }
+        tip.style.left = Math.round(left) + "px";
+        tip.style.top = Math.round(top) + "px";
+      }
+
+      function scheduleTourLayout() {
+        if (!tour.active || tour.raf) {
+          return;
+        }
+        tour.raf = window.requestAnimationFrame(function () {
+          tour.raf = 0;
+          if (!tour.active) {
+            return;
+          }
+          var found = null;
+          if (tour.target && document.body.contains(tour.target)) {
+            var style = window.getComputedStyle(tour.target);
+            var rect = tour.target.getBoundingClientRect();
+            if (style && style.display !== "none" && style.visibility !== "hidden" &&
+              Number(style.opacity) !== 0 && rect.width >= 2 && rect.height >= 2 &&
+              rect.bottom > 0 && rect.right > 0 &&
+              rect.top < window.innerHeight && rect.left < window.innerWidth) {
+              found = rect;
+            }
+          }
+          if (!found) {
+            showTourStep(tour.index, 1);
+            return;
+          }
+          positionTour(found);
+        });
+      }
+
+      function handleTourKeydown(event) {
+        if (!tour.active) {
+          return;
+        }
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          closeTour(false);
+          return;
+        }
+        if (event.key === "Tab") {
+          var nodes = [el.tourSkip, el.tourNext];
+          var current = nodes.indexOf(document.activeElement);
+          if (event.shiftKey) {
+            if (current <= 0) {
+              event.preventDefault();
+              el.tourNext.focus();
+            }
+          } else if (current === -1 || current === nodes.length - 1) {
+            event.preventDefault();
+            el.tourSkip.focus();
+          }
+        }
+      }
+
+      function openTour() {
+        if (!el.tourLayer || tour.active) {
+          return;
+        }
+        tour.lastFocus = document.activeElement || null;
+        tour.active = true;
+        tour.index = 0;
+        tour.target = null;
+        hideEmptyCard();
+        el.tourLayer.hidden = false;
+        window.addEventListener("resize", scheduleTourLayout);
+        window.addEventListener("scroll", scheduleTourLayout, true);
+        window.addEventListener("orientationchange", scheduleTourLayout);
+        document.addEventListener("keydown", handleTourKeydown, true);
+        showTourStep(0, 1);
+        if (tour.active) {
+          try {
+            el.tourNext.focus({ preventScroll: true });
+          } catch (error) {
+            try {
+              el.tourNext.focus();
+            } catch (ignore) {
+              /* fokus muvaffaqiyatsiz bo'lsa jim o'tamiz */
+            }
+          }
+          haptic("light");
+        }
+      }
+
+      function closeTour(completed) {
+        if (!tour.active) {
+          return;
+        }
+        tour.active = false;
+        markTourSeen();
+        if (tour.raf) {
+          window.cancelAnimationFrame(tour.raf);
+          tour.raf = 0;
+        }
+        if (el.tourLayer) {
+          el.tourLayer.hidden = true;
+        }
+        tour.target = null;
+        window.removeEventListener("resize", scheduleTourLayout);
+        window.removeEventListener("scroll", scheduleTourLayout, true);
+        window.removeEventListener("orientationchange", scheduleTourLayout);
+        document.removeEventListener("keydown", handleTourKeydown, true);
+        var focusNode = tour.lastFocus;
+        tour.lastFocus = null;
+        if (focusNode && document.body.contains(focusNode) && focusNode.focus) {
+          try {
+            focusNode.focus({ preventScroll: true });
+          } catch (error) {
+            try {
+              focusNode.focus();
+            } catch (ignore) {
+              /* fokus qaytarilmadi */
+            }
+          }
+        }
+        if (completed) {
+          haptic("success");
+        }
+        renderEmptyState();
+        window.setTimeout(maybeAutoOpenAd, 400);
+      }
+
+      function tourNext() {
+        if (!tour.active) {
+          return;
+        }
+        if (tour.index >= TOUR_STEPS.length - 1) {
+          closeTour(true);
+          return;
+        }
+        haptic("light");
+        showTourStep(tour.index + 1, 1);
       }
 
       var ONBOARDING_KEY = "genimap_onboarding_v1";
@@ -5911,6 +7218,25 @@
 
         el.onboardingSkip.addEventListener("click", closeOnboarding);
         el.onboardingNext.addEventListener("click", onboardingNext);
+
+        if (el.tourSkip) {
+          el.tourSkip.addEventListener("click", function () {
+            closeTour(false);
+          });
+        }
+        if (el.tourNext) {
+          el.tourNext.addEventListener("click", tourNext);
+        }
+        if (el.tourStartButton) {
+          el.tourStartButton.addEventListener("click", function () {
+            closeSettingsModal();
+            window.setTimeout(function () {
+              if (!tour.active) {
+                openTour();
+              }
+            }, 180);
+          });
+        }
 
         document.addEventListener("keydown", function (event) {
           if (event.key !== "Escape") {
@@ -6450,10 +7776,6 @@
           }
         }, 80);
 
-        if (!onboardingSeen()) {
-          openOnboarding();
-        }
-
         if (state.me && typeof state.me.lat === "number" && typeof state.me.lng === "number") {
           setSelfMarker(state.me.lat, state.me.lng);
         }
@@ -6465,6 +7787,16 @@
         renderAds();
         renderModeStrip();
         await refreshCircles();
+
+        // Birinchi kirishda interaktiv tur (bir marta, localStorage bilan).
+        if (!tourSeen()) {
+          window.setTimeout(function () {
+            if (!tour.active) {
+              openTour();
+            }
+          }, 450);
+        }
+
         refreshUsers();
         refreshFriends();
         refreshRequests();
